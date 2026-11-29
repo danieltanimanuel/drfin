@@ -183,7 +183,11 @@ func (s *Service) CreateTransaction(ctx context.Context, t CreateTransactionDTO)
 	var accountDestID *int
 	accountDestID = nil
 	if transactiontype.ID != 1 { // not Expense
-		accountDest, txErr := s.AccountRepo.GetAccountByName(t.AccountDest, t.OwnerID)
+		destOwnerID := t.OwnerID 
+		if t.AccountDestOwnerID > 0 { 
+			destOwnerID = t.AccountDestOwnerID 
+		} 
+		accountDest, txErr := s.AccountRepo.GetAccountByName(t.AccountDest, destOwnerID)
 		if txErr != nil {
 			return Transaction{}, fmt.Errorf("could not inquiry account due to error : %v", txErr)
 		}

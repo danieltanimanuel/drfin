@@ -7,6 +7,12 @@ import (
 	"strings"
 )
 
+const (
+	otherOwnerCardNo   = "0000000019****97"
+	otherOwnerCardName = "***INA ANAS**SI"
+	otherOwnerID       = 2 // Regina
+)
+
 // accountFromSourceOfFund maps the BCA "Source of Fund" field to an owned account name.
 // A missing (empty) value falls back to "Tahapan Gold" to preserve the previous behavior.
 // A non-empty value that matches no known pattern returns false so the caller can fail
@@ -93,6 +99,11 @@ func (s *Service) handleTransaksiBCA(ctx context.Context, data *GmailExtractedDa
 			Description: mapData["Card No. / Customer No."] + " " + mapData["Name"],
 			Status:      "Waiting",
 			Source:      "Email",
+		}
+		// UPDATED: pay another owner's card -> credit that owner's "CC BCA"
+		if strings.TrimSpace(mapData["Card No. / Customer No."]) == otherOwnerCardNo &&
+			strings.TrimSpace(mapData["Name"]) == otherOwnerCardName {
+			dto.AccountDestOwnerID = otherOwnerID
 		}
 		return s.saveTransaction(ctx, data.OwnerID, dto)
 	

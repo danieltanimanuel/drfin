@@ -15,6 +15,8 @@ var (
 	ErrAlreadyCancelled     = errors.New("transaction is already cancelled")
 	ErrCancelNotSupported   = errors.New("cancel is not supported for this transaction type")
 	ErrTransactionCancelled = errors.New("cancelled transaction cannot be modified")
+	ErrInvalidBatch = errors.New("invalid cancel batch request")
+	ErrResetBlocked = errors.New("gmail reset blocked")
 )
 
 type Transaction struct {
@@ -64,6 +66,7 @@ type CreateTransactionDTO struct {
 	Category    string     `json:"category"`
 	Account     string     `json:"account_id"`
 	AccountDest string     `json:"account_dest_id"`
+	AccountDestOwnerID int `json:"account_dest_owner_id"` // UPDATED: 0 = same owner as OwnerID
 	Amount      *big.Float `json:"amount"` //Why *?
 	Description string     `json:"description"`
 	Status      string     `json:"status"`
