@@ -62,7 +62,7 @@ Read these only when relevant to the task:
    - Always state the target file path and the function/type/handler name.
    - Mark unchanged areas with `// ... existing code ...`.
    - Never use unified diff format or `+` / `-` line markers. Show the changed lines exactly as they should appear in the file, so they can be copied and pasted directly.
-   - To flag a changed line, use a trailing comment such as `// UPDATED: <what changed>`. When a line is removed, say so in prose instead of showing it.
+   - Do not add `// UPDATED` or similar marker comments to changed lines. Show the changed lines exactly as they should appear in the file. Add a short prose explanation of a line only if it is needed to understand the change. When a line is removed, say so in prose instead of showing it.
 3. Full-file output is allowed only for a brand-new file that does not exist yet, and even then keep boilerplate minimal and relevant to the request. (New `*_test.go` files remain blocked by the test pause in "Testing".)
 4. When editing files directly, make the changes in place and report only the affected files and a concise change summary.
 
