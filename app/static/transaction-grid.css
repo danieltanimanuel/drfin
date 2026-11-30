@@ -73,6 +73,9 @@
 .transaction-table th:nth-child(8),
 .transaction-table td:nth-child(8) { width: 6%; }
 
+.transaction-table th:nth-child(9),
+.transaction-table td:nth-child(9) { width: 6%; }
+
 .category {
   padding: 4px 8px;
   border-radius: 6px;

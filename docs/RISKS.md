@@ -17,6 +17,14 @@ Moved from `docs/FEATURES.md`. These are observations for future review, not per
 13. **Pocket accounts depend on exact names.** Accounts are built as `"MyBCAPocket " + <pocket name in email>`. If an account with that name doesn't exist, the import fails and (per item 9) blocks later emails until fixed (per owner; names are looked up within the owner). The Transfer balance effect for pocket accounts has not been verified end to end.
 14. **`/scan-email` responds with JSON** (one entry per owner) and returns HTTP 500 if any owner failed. Callers expecting the old plain-text response must be checked. All owners in one request share one 15-minute timeout.
 15. **Adjust balance, cancel and category update work by id** and do not verify that the id belongs to the owner selected in the dashboard.
-16. **Blu payments to another owner's account import as an Expense**, not a Transfer, because destination lookup is owner-scoped. Cross-owner transfers are not supported.
+16. **Blu payments to another owner's account import as an Expense**, not a Transfer, because destination lookup is owner-scoped. Cross-owner transfers are not supported. Cross-owner transfers are not supported (the only exception is item 19).
 17. **A new owner needs a `users` row and a `last_email` row before its first sync.** A `last_email.internal_date` of `0` imports the entire mailbox history, and every import changes balances, so set real balances and a start date first.
 18. **blu parsing depends on `users.bank_holder_name` matching the name printed in that owner's emails exactly.** A wrong value makes the parser miss the beneficiary fields, so the email imports without a destination.
+19. **Hard-coded cross-owner credit-card payment.** `app/gmail/bca.go` compares the masked `Card No. / Customer No.` and `Name` against constants and posts the transfer into owner 2's `CC BCA`. Consequences: 
+    - A card or name that differs by one character imports as a transfer to the sender's own `CC BCA`. 
+    - If owner 2 has no `CC BCA`, the sender's import fails and blocks later emails for that owner (item 9). 
+    - Owner 2's balance changes without owner 2's mailbox being involved. If owner 2's mailbox ever imports a matching notification, the payment could be recorded twice. 
+    - The transfer appears in owner 2's list with the sender's source account name (for example `Tahapan Gold`), which is also a name owner 2 uses for their own account. 
+    - Editing the destination of such a transaction by name probably looks in the sender's accounts (`UpdateTransaction` takes the owner from the source account). Not verified in code. 
+    - Day totals and category aggregates ignore transfers. Other dashboard queries were not reviewed and may not show the transfer for owner 2. 
+    - Not covered by tests.

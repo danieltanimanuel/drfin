@@ -329,7 +329,7 @@ func (r *Repository) UpdateTransactionTx(
 								WHEN $6 = true THEN NULL
 								ELSE COALESCE($5, account_dest_id)
 							END,
-			amount          = COALESCE($7, amount),
+			amount          = COALESCE($7::numeric, amount), 
 			description     = COALESCE($8, description),
 			status          = COALESCE($9, status),
 			last_updated_at = NOW()
@@ -341,6 +341,12 @@ func (r *Repository) UpdateTransactionTx(
 	var t Transaction
 	var amountStr string
 
+	var amountArg *string 
+	if dto.Amount != nil { 
+		s := dto.Amount.Text('f', 2) 
+		amountArg = &s
+	} 
+
 	err := tx.QueryRowContext(
 		ctx,
 		query,
@@ -350,7 +356,7 @@ func (r *Repository) UpdateTransactionTx(
 		dto.AccountID,
 		dto.AccountDestID,
 		dto.ClearAccountDest,
-		dto.Amount,
+		amountArg, 
 		dto.Description,
 		dto.Status,
 		id,
@@ -453,6 +459,44 @@ func (r *Repository) MarkCancelledTx(
 		return ErrAlreadyCancelled
 	}
 	return nil
+}
+
+// SetAmountTx sets the amount of a non-cancelled transaction. The caller holds the row lock.
+func (r *Repository) SetAmountTx(ctx context.Context, tx *sql.Tx, id int, amount string) error {
+	res, err := tx.ExecContext(ctx, queryUpdateTransactionAmount, id, amount)
+	if err != nil {
+		log.Printf("Error updating transaction amount: %v", err)
+		return fmt.Errorf("could not update amount: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("could not confirm amount update: %w", err)
+	}
+	if n != 1 {
+		return ErrTransactionCancelled
+	}
+	return nil
+}
+
+// InsertSplitAdjustmentTx adds the Adjustment child of a split (parent_id = parentID).
+func (r *Repository) InsertSplitAdjustmentTx(
+	ctx context.Context,
+	tx *sql.Tx,
+	parentID, adjTypeID int,
+	amount, description string,
+) (int, error) {
+	var id int
+	err := tx.QueryRowContext(ctx, queryInsertSplitAdjustment,
+		parentID, adjTypeID, amount, description,
+	).Scan(&id)
+	if err == sql.ErrNoRows {
+		return 0, fmt.Errorf("%w: id %d", ErrTransactionNotFound, parentID)
+	}
+	if err != nil {
+		log.Printf("Error inserting split adjustment: %v", err)
+		return 0, fmt.Errorf("could not insert split adjustment: %w", err)
+	}
+	return id, nil
 }
 
 func (r *Repository) GetCategoryAggregatesByType(

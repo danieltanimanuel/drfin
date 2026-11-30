@@ -77,6 +77,12 @@
       return url + (url.includes("?") ? "&" : "?") + "owner=" + encodeURIComponent(OWNER_ID);
     }
 
+    // datetime-local gives "YYYY-MM-DDTHH:mm" (local wall clock). Send it as typed, labelled UTC,
+    // because trade_date is stored and displayed as wall-clock time, not as a converted instant.
+    function wallClockISO(value) { // UPDATED: new helper
+      return value.length === 16 ? value + ":00Z" : value + "Z";
+    }
+
     async function loadFragment(url, id) {
       const el = document.getElementById(id);
       try {
@@ -172,11 +178,17 @@
       const form = e.target;
       const id = form.dataset.id;
 
+      const dateInput = form.elements.trade_date; // UPDATED
       const payload = {
           type: form.elements.type.value,
           account: form.elements.account.value,
           account_dest: form.elements.account_dest?.value || "",
-          category: form.elements.category.value
+          category: form.elements.category.value,
+          // UPDATED: send the date only if the user changed it, so an untouched edit can't shift the stored time
+          trade_date: (dateInput.value && dateInput.value !== dateInput.defaultValue)
+              ? wallClockISO(dateInput.value) : null, // UPDATED
+          amount: form.elements.amount.value, // UPDATED
+          description: form.elements.description.value // UPDATED
       };
 
       const response = await fetch(`/dashboard/transactions/${id}`, {
@@ -188,8 +200,9 @@
       });
 
       if (!response.ok) {
-          const text = await response.text();
-          alert(text);
+          let msg = "Failed to create transaction"; // UPDATED
+          try { msg = (await response.json()).error.detail || msg; } catch (_) {} // UPDATED
+          alert(msg); // UPDATED
           return;
       }
 
@@ -242,7 +255,7 @@
         const tradeDate = form.trade_date.value;
 
         const payload = {
-          trade_date: new Date(tradeDate).toISOString(),
+          trade_date: wallClockISO(tradeDate),
           type: form.type.value,
           category: form.category.value,
           account_id: form.account.value,
@@ -250,7 +263,7 @@
           amount: form.amount.value,
           description: form.description.value,
           status: "CONFIRMED",
-          source: "MANUAL",
+          source: "Manual",
           owner_id: parseInt(OWNER_ID, 10)
 
         };
@@ -481,6 +494,28 @@
         location.reload();
       } catch (err) {
         alert("Could not adjust balance: " + err.message);
+      }
+    });
+
+     // UPDATED: new handler. Split an Expense: keep part, move the rest to an Adjustment.
+    document.addEventListener("click", async function (e) {
+      const btn = e.target.closest(".split-btn");
+      if (!btn) {
+        return;
+      }
+
+      const value = prompt(
+        "Total " + btn.dataset.amount + ". Amount to KEEP as your expense (the rest becomes an Adjustment):"
+      );
+      if (value === null) {
+        return;
+      }
+
+      try {
+        await postJSON("/transactions/" + btn.dataset.id + "/split", { keep_amount: value });
+        location.reload(); // refreshes every section
+      } catch (err) {
+        alert("Could not split: " + err.message);
       }
     });
   </script>

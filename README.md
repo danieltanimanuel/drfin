@@ -15,6 +15,11 @@ A personal finance web application for tracking accounts and transactions, with 
 - Import BCA MyBCA pocket transfers as `Transfer` transactions: `Tahapan Gold` → pocket, pocket → pocket, and pocket → `Tahapan Gold`. Pocket accounts must exist as `MyBCAPocket <pocket name>` (for example `MyBCAPocket Mam`).
 - Record processed Gmail message IDs and failed processing attempts.
 - Create accounts from the dashboard and adjust an account's balance (recorded as an `Adjustment` transaction).
+- Create `Adjustment` transactions from the New Transaction form: a signed amount on one account, no destination, not counted as income or expense. An Adjustment can be edited (date, amount, description, category, account), but its type cannot be changed to or from `Adjustment`.
+- Edit a transaction's date, amount and description from the dashboard edit form, in addition to type, account, destination and category.
+- Split an Expense (Split button in the transaction list, `POST /transactions/{id}/split`): the Expense keeps the amount you enter and a new negative `Adjustment` on the same account carries the rest, linked through `parent_id`. The account balance does not change. Intended for shared costs paid from your own account: split off your share, and record what friends pay you as an `Adjustment` on the receiving account.
+- Dates entered in the dashboard forms are stored as typed (wall-clock time), not converted from the browser's time zone.
+- Only Transfer (and Lend/Borrow) transactions store a destination account. Expense, Income and Adjustment do not.
 
 See [docs/FEATURES.md](docs/FEATURES.md) for implementation status and limitations.
 
@@ -88,7 +93,7 @@ Those paths are legacy implementation details, not a recommended secrets-managem
 
 ## Known limitations
 
-This is documentation of the current repository, not a claim that the future product roadmap is implemented. Gmail account-to-account configuration, reconciliation, and robust transfer matching are not established by the current code inspected. Multiple Gmail accounts are supported through owners, but there is no combined view and no cross-owner transfers (see [docs/MULTI_OWNER.md](docs/MULTI_OWNER.md)).
+This is documentation of the current repository, not a claim that the future product roadmap is implemented. Gmail account-to-account configuration, reconciliation, and robust transfer matching are not established by the current code inspected. Multiple Gmail accounts are supported through owners, but there is no combined view and no cross-owner transfers, except one hard-coded BCA credit-card payment to owner 2 (see [docs/MULTI_OWNER.md](docs/MULTI_OWNER.md)).
 
 ## Development checks
 

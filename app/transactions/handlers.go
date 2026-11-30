@@ -29,6 +29,7 @@ func (h *Handler) RegisterHandler(r *mux.Router) {
 	// This works better with HTMX hx-put / hx-delete
 	r.HandleFunc("/transactions/{id}", h.UpdateTransaction).Methods("PUT", "PATCH")
 	r.HandleFunc("/accounts/{id}/adjust-balance", h.AdjustAccountBalance).Methods("POST")
+	r.HandleFunc("/transactions/{id}/split", h.SplitTransaction).Methods("POST")
 }
 
 func (h *Handler) GetAllTransactions(w http.ResponseWriter, r *http.Request) {
@@ -171,5 +172,44 @@ func (h *Handler) AdjustAccountBalance(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(result); err != nil {
 		log.Printf("Error encoding adjustment result: %v", err)
+	}
+}
+
+// New handler, add after AdjustAccountBalance:
+func (h *Handler) SplitTransaction(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	id, err := strconv.Atoi(mux.Vars(r)["id"])
+	if err != nil || id <= 0 {
+		http.Error(w, "Invalid transaction id", http.StatusBadRequest)
+		return
+	}
+
+	var req SplitRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		http.Error(w, "Invalid JSON", http.StatusBadRequest)
+		return
+	}
+
+	result, err := h.service.SplitTransaction(ctx, id, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, accounts.ErrInvalidInput), errors.Is(err, ErrInvalidEdit):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		case errors.Is(err, ErrTransactionNotFound):
+			http.Error(w, "transaction not found", http.StatusNotFound)
+		case errors.Is(err, ErrAlreadyCancelled):
+			http.Error(w, "transaction is already cancelled", http.StatusConflict)
+		default:
+			log.Printf("Error splitting transaction %d: %v", id, err)
+			http.Error(w, "Failed to split transaction", http.StatusInternalServerError)
+		}
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(result); err != nil {
+		log.Printf("Error encoding split result: %v", err)
 	}
 }

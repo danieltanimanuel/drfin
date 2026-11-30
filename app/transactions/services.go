@@ -179,10 +179,15 @@ func (s *Service) CreateTransaction(ctx context.Context, t CreateTransactionDTO)
 		return Transaction{}, fmt.Errorf("could not inquiry account due to error : %v", txErr)
 	}
 
-	// If Expense, accountDestID nil, else get the accountDestID from database
+	isAdjustment := transactiontype.Name == adjustmentTypeName // UPDATED
+	if isAdjustment && (t.Amount == nil || t.Amount.Sign() == 0) { // UPDATED
+		txErr = fmt.Errorf("adjustment amount must not be zero") // UPDATED
+		return Transaction{}, txErr // UPDATED
+	} // UPDATED
+
 	var accountDestID *int
 	accountDestID = nil
-	if transactiontype.ID != 1 { // not Expense
+	if transactiontype.ID != 1 && transactiontype.ID != 2 && !isAdjustment { // not Expense
 		destOwnerID := t.OwnerID 
 		if t.AccountDestOwnerID > 0 { 
 			destOwnerID = t.AccountDestOwnerID 
@@ -220,7 +225,11 @@ func (s *Service) CreateTransaction(ctx context.Context, t CreateTransactionDTO)
 
 	// ---- Apply balance (single source of truth) ----
 
-	txErr = s.applyBalance(tx, created)
+	if isAdjustment { // UPDATED: signed delta on the source account only
+		txErr = s.AccountRepo.AddAccountBalance(tx, created.AccountID, created.Amount) // UPDATED
+	} else { // UPDATED
+		txErr = s.applyBalance(tx, created)
+	} // UPDATED
 	if txErr != nil {
 		return Transaction{}, txErr
 	}
@@ -354,10 +363,22 @@ func (s *Service) UpdateTransaction(ctx context.Context, id int, dto UpdateTrans
 		return Transaction{}, txErr
 	}
 
+	adjType, err := s.TransactionTypeRepo.GetTransactionTypeByName(adjustmentTypeName) // UPDATED
+	if err != nil { // UPDATED
+		txErr = err // UPDATED
+		return Transaction{}, txErr // UPDATED
+	} // UPDATED
+	isAdjustment := oldTx.TypeID == adjType.ID // UPDATED
+
 	// 2️⃣ Resolve DTO → DB DTO (labels → IDs)
 	dbDTO := UpdateTransactionDBDTO{}
 
 	if dto.Amount != nil {
+		// UPDATED: Adjustment is a signed, non-zero delta; every other type must be positive
+		if dto.Amount.Sign() == 0 || (!isAdjustment && dto.Amount.Sign() < 0) { // UPDATED
+			txErr = fmt.Errorf("%w: amount must be positive (an Adjustment may be negative, but not zero)", ErrInvalidEdit) // UPDATED
+			return Transaction{}, txErr // UPDATED
+		} // UPDATED
 		dbDTO.Amount = dto.Amount
 	}
 
@@ -366,6 +387,11 @@ func (s *Service) UpdateTransaction(ctx context.Context, id int, dto UpdateTrans
 		if err != nil {
 			return Transaction{}, err
 		}
+		// UPDATED: an Adjustment can't become another type, and no other type can become one
+		if (tt.ID == adjType.ID) != isAdjustment { // UPDATED
+			txErr = fmt.Errorf("%w: cannot change the type to or from Adjustment; cancel it and create a new transaction", ErrInvalidEdit) // UPDATED
+			return Transaction{}, txErr // UPDATED
+		} // UPDATED
 		dbDTO.TypeID = &tt.ID
 
 		// Any non-transfer transaction cannot have destination.
@@ -479,13 +505,21 @@ func (s *Service) UpdateTransaction(ctx context.Context, id int, dto UpdateTrans
 		}
 
 		// Reverse old balance
-		txErr = s.reverseBalance(tx, *oldTx)
+		if isAdjustment { // UPDATED
+			txErr = s.AccountRepo.SubstractAccountBalance(tx, oldTx.AccountID, oldTx.Amount) // UPDATED
+		} else { // UPDATED
+			txErr = s.reverseBalance(tx, *oldTx)
+		} // UPDATED
 		if txErr != nil {
 			return Transaction{}, txErr
 		}
 
 		// Apply new balance
-		txErr = s.applyBalance(tx, updatedTx)
+		if isAdjustment { // UPDATED
+			txErr = s.AccountRepo.AddAccountBalance(tx, updatedTx.AccountID, updatedTx.Amount) // UPDATED
+		} else { // UPDATED
+			txErr = s.applyBalance(tx, updatedTx)
+		} // UPDATED
 		if txErr != nil {
 			return Transaction{}, txErr
 		}
@@ -624,4 +658,72 @@ func (s *Service) AdjustAccountBalance(ctx context.Context, accountID int, req A
 
 	result.TransactionID = id
 	return result, nil
+}
+
+// SplitTransaction cuts an Expense in two. The Expense keeps req.KeepAmount and a new
+// negative Adjustment on the same account (parent_id = the Expense) carries the rest.
+// Kept + rest equals the old amount, so no account balance is touched.
+func (s *Service) SplitTransaction(ctx context.Context, id int, req SplitRequest) (SplitResult, error) {
+	if id <= 0 {
+		return SplitResult{}, fmt.Errorf("%w: invalid transaction id", ErrInvalidEdit)
+	}
+	keep, err := accounts.NormalizeAmount(req.KeepAmount)
+	if err != nil {
+		return SplitResult{}, err
+	}
+	keepRat, ok := new(big.Rat).SetString(keep)
+	if !ok {
+		return SplitResult{}, fmt.Errorf("%w: invalid keep amount", ErrInvalidEdit)
+	}
+
+	// Lookup before the SQL transaction so it stays short.
+	adjType, err := s.TransactionTypeRepo.GetTransactionTypeByName(adjustmentTypeName)
+	if err != nil {
+		return SplitResult{}, err
+	}
+
+	tx, err := s.Repository.db.BeginTx(ctx, nil)
+	if err != nil {
+		return SplitResult{}, fmt.Errorf("failed to start transaction: %w", err)
+	}
+	defer tx.Rollback() // no-op after a successful Commit
+
+	t, err := s.Repository.GetTransactionForUpdateTx(ctx, tx, id)
+	if err != nil {
+		return SplitResult{}, err
+	}
+	if t.Status == StatusCancelled {
+		return SplitResult{}, ErrAlreadyCancelled
+	}
+	if t.TypeID != 1 { // Expense
+		return SplitResult{}, fmt.Errorf("%w: only an Expense can be split", ErrInvalidEdit)
+	}
+
+	total := t.Amount.Text('f', 2)
+	totalRat, ok := new(big.Rat).SetString(total)
+	if !ok {
+		return SplitResult{}, fmt.Errorf("could not parse transaction amount %q", total)
+	}
+	if keepRat.Sign() <= 0 || keepRat.Cmp(totalRat) >= 0 {
+		return SplitResult{}, fmt.Errorf("%w: keep amount must be above 0 and below %s", ErrInvalidEdit, total)
+	}
+	adjAmount := new(big.Rat).Neg(new(big.Rat).Sub(totalRat, keepRat)).FloatString(2)
+
+	if err := s.Repository.SetAmountTx(ctx, tx, id, keep); err != nil {
+		return SplitResult{}, err
+	}
+	adjID, err := s.Repository.InsertSplitAdjustmentTx(ctx, tx, id, adjType.ID, adjAmount, fmt.Sprintf("Split from #%d", id))
+	if err != nil {
+		return SplitResult{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return SplitResult{}, fmt.Errorf("failed to commit split: %w", err)
+	}
+
+	return SplitResult{
+		TransactionID:    id,
+		KeptAmount:       keep,
+		AdjustmentID:     adjID,
+		AdjustmentAmount: adjAmount,
+	}, nil
 }

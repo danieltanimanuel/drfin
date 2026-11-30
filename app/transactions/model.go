@@ -17,6 +17,7 @@ var (
 	ErrTransactionCancelled = errors.New("cancelled transaction cannot be modified")
 	ErrInvalidBatch = errors.New("invalid cancel batch request")
 	ErrResetBlocked = errors.New("gmail reset blocked")
+	ErrInvalidEdit  = errors.New("invalid transaction edit")
 )
 
 type Transaction struct {
@@ -51,6 +52,14 @@ type TransactionDTO struct {
 	InsertedAt    time.Time       `json:"inserted_at"`
 	LastUpdatedAt time.Time       `json:"last_updated_at"`
 	ConfirmedAt   *time.Time      `json:"confirmed_at"`
+}
+
+// AmountPlain returns the amount as an unformatted 2-decimal string for form inputs.
+func (t TransactionDTO) AmountPlain() string { // UPDATED: new method
+	if t.Amount == nil {
+		return ""
+	}
+	return t.Amount.Text('f', 2)
 }
 
 type DailyTransactionsDTO struct {
@@ -135,4 +144,15 @@ type AdjustBalanceResult struct {
 	NewBalance    string `json:"new_balance"`
 	Delta         string `json:"delta"`
 	TransactionID int    `json:"transaction_id,omitempty"` // 0 when nothing changed
+}
+
+type SplitRequest struct {
+	KeepAmount string `json:"keep_amount"`
+}
+
+type SplitResult struct {
+	TransactionID    int    `json:"transaction_id"`
+	KeptAmount       string `json:"kept_amount"`
+	AdjustmentID     int    `json:"adjustment_id"`
+	AdjustmentAmount string `json:"adjustment_amount"` // negative
 }

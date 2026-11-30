@@ -4,13 +4,14 @@ import (
 	"context"
 	"drfin/app/accounts"
 	"drfin/app/categories"
+	"drfin/app/owners"
 	"drfin/app/transactions"
 	"drfin/app/transactiontypes"
-	"drfin/app/owners"
 	"encoding/json"
 	"errors"
 	"html/template"
 	"log"
+	"math/big"
 	"net/http"
 	"strconv"
 	"time"
@@ -275,6 +276,9 @@ func (h *Handler) UpdateTransactionCategory(w http.ResponseWriter, r *http.Reque
 		Category    string `json:"category"`
 		Account     string `json:"account"`
 		AccountDest string `json:"account_dest"`
+		TradeDate   *time.Time `json:"trade_date"`  // UPDATED
+		Amount      string     `json:"amount"`      // UPDATED
+		Description *string    `json:"description"` // UPDATED
 	}
 
 	err = json.NewDecoder(r.Body).Decode(&payload)
@@ -293,10 +297,30 @@ func (h *Handler) UpdateTransactionCategory(w http.ResponseWriter, r *http.Reque
 		Account:  &payload.Account,
 		AccountDest: &payload.AccountDest,
 		Type: &payload.Type,
+		TradeDate:   payload.TradeDate,   // UPDATED
+		Description: payload.Description, // UPDATED
 	}
+
+		if payload.Amount != "" { // UPDATED
+		norm, err := accounts.NormalizeAmount(payload.Amount) // UPDATED
+		if err != nil { // UPDATED
+			http.Error(w, err.Error(), http.StatusBadRequest) // UPDATED
+			return // UPDATED
+		} // UPDATED
+		amount, ok := new(big.Float).SetString(norm) // UPDATED
+		if !ok { // UPDATED
+			http.Error(w, "Invalid amount", http.StatusBadRequest) // UPDATED
+			return // UPDATED
+		} // UPDATED
+		dto.Amount = amount // UPDATED
+	} // UPDATED
 
 	_, err = h.transactionService.UpdateTransaction(ctx, id, dto)
 	if err != nil {
+		if errors.Is(err, transactions.ErrInvalidEdit) { // UPDATED: show the validation message
+			http.Error(w, err.Error(), http.StatusBadRequest) // UPDATED
+			return // UPDATED
+		} // UPDATED
 		http.Error(w, "Failed to update", http.StatusInternalServerError)
 		return
 	}
@@ -344,10 +368,12 @@ func (h *Handler) GetExpenseCategoryAggregates(w http.ResponseWriter, r *http.Re
 	}
 
 	ownerID, ok := ownerFromRequest(w, r); if !ok { return }
+	// UPDATED: the query uses BETWEEN, so the upper bound must be the end of the chosen day, not its 00:00
+	toEnd := time.Date(to.Year(), to.Month(), to.Day(), 23, 59, 59, 0, to.Location())
 	expenseTotals, err := h.transactionService.GetExpenseCategoryAggregates(
 		ctx,
 		from,
-		to,
+		toEnd, 
 		&ownerID,
 	)
 	if err != nil {

@@ -20,6 +20,9 @@ drfin is a personal finance tracker built with Go. It tracks accounts and transa
 - Use database transactions when multiple records or balances must change together.
 - Understand existing numeric types and database precision before modifying monetary calculations.
 - Avoid floating-point conversions. Do not assume `math/big.Float` is suitable for monetary arithmetic.
+- `Adjustment` (looked up by name; Expense, Income and Transfer use hardcoded IDs 1, 2, 3) is a signed delta on one account with no destination. It is handled in `CreateTransaction`, `UpdateTransaction` and `reverseBalanceForCancel`. Do not add it to `applyBalance` or `reverseBalance`.
+- `SplitTransaction` turns an Expense into a smaller Expense plus a negative Adjustment child (`parent_id` = the Expense, 0 everywhere else). `parent_id` is only used in the `transactions` module. The two amounts sum to the original, so no account balance is touched. Keep it that way.
+- Trade dates are wall-clock: the forms send the typed time labelled UTC (`wallClockISO` in `dashboard.html`). Never convert with `toISOString()` or the browser's time zone.
 
 ## Testing
 - Do not create, edit or hand over test files (`*_test.go`) for now. This pause overrides any "add tests" guidance in this file or in `docs/`. Say which new behavior is untested instead.

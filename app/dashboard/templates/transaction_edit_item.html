@@ -116,6 +116,21 @@
 
     <br/><br/>
 
+    <label>Trade Date</label>
+    <input type="datetime-local" name="trade_date" value="{{.Transaction.TradeDate.Format "2006-01-02T15:04"}}" /> <!-- UPDATED -->
+
+    <br/><br/>
+
+    <label>Amount</label>
+    <input type="number" step="0.01" name="amount" value="{{.Transaction.AmountPlain}}" required /> <!-- UPDATED -->
+
+    <br/><br/>
+
+    <label>Description</label>
+    <textarea name="description">{{.Transaction.Description}}</textarea> <!-- UPDATED -->
+
+    <br/><br/>
+
     <button type="submit">Save</button>
 
     <button

@@ -23,6 +23,7 @@
             <th>Description</th>
             <th class="amount-col">Amount</th>
             <th>Edit</th>
+            <th>Split</th>
             <th>Cancel</th>
           </tr>
         </thead>
@@ -74,6 +75,20 @@
                 </button>
                 {{end}}
               </td>
+
+              <td> 
+                {{if and (ne .Status "Cancelled") (eq .Type.Name "Expense")}}
+                <button
+                  type="button"
+                  class="split-btn"
+                  data-id="{{.ID}}"
+                  data-amount="{{.AmountPlain}}"
+                  title="Keep part as Expense, move the rest to an Adjustment">
+                  Split
+                </button>
+                {{end}}
+              </td>
+
               <td>
                 {{if ne .Status "Cancelled"}}
                 <button

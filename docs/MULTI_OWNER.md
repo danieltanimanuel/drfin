@@ -22,12 +22,12 @@ Constraints that changed:
 
 ## Rules
 
-- A transaction belongs to the owner of its source account. Transfers across owners are not supported.
-- `CreateTransaction` requires `owner_id`. Source and destination accounts are looked up by name **within that owner**.
+- A transaction belongs to the owner of its source account. Transfers across owners are not supported, with one exception: `CreateTransactionDTO.AccountDestOwnerID` (0 = same owner) makes `CreateTransaction` look up the destination account in that owner instead. Only the BCA credit-card payment case in `app/gmail/bca.go` sets it.
+- `CreateTransaction` requires `owner_id`. Source and destination accounts are looked up by name **within that owner**, unless `AccountDestOwnerID` is set (destination only).
 - `UpdateTransaction` takes the owner from the existing transaction's source account, never from the request, so a transaction cannot move to another owner's accounts.
 - `accounts.CreateAccount` and `CreateReceivable` require an owner.
 - Account lookups by name or account number are always owner-scoped.
-- Queries that list or aggregate take an optional owner (`*int`) and use `($1::int IS NULL OR a.owner_id = $1)`. `nil` means all owners; this is what a future combined view will use.
+- Queries that list or aggregate take an optional owner (`*int`) and use `($1::int IS NULL OR a.owner_id = $1)`. `nil` means all owners; this is what a future combined view will use. `queryGetAllTransaction` also matches `OR ad.owner_id = $1`, so a transfer appears in the destination owner's transaction list too. Aggregates (category totals, day totals) still follow the source account's owner.
 
 ## Adding an owner (manual)
 
@@ -46,6 +46,7 @@ Constraints that changed:
 - A blu email for an owner whose `bank_holder_name` is empty fails with an error instead of importing as an Expense with no destination.
 - Within one owner, a failing email stops that owner's sync at that email and is retried on the next scan.
 - Blu transfers are detected by looking up the beneficiary account number among the **same owner's** accounts, so a blu payment to another owner's account imports as an Expense, not a Transfer.
+- A `Credit Card & Paylater - BCA` email whose card number and name match the constants in `app/gmail/bca.go` credits `CC BCA` of owner 2. The sender's mailbox imports it; the other owner's mailbox is not involved. The destination account must exist under owner 2, otherwise the sender's sync fails at that email.
 
 ## Dashboard
 
@@ -58,11 +59,12 @@ Constraints that changed:
 ## Not implemented
 
 - Combined view across owners (planned: period filter defaulting to the current month; combined income, expense and net with a per-owner table; combined assets by shared account group; combined expense breakdown by category).
-- Cross-owner transfers.
+- General cross-owner transfers (only the hard-coded card mapping above exists).
 - A UI to manage owners.
 - Owner checks on adjust balance, cancel and category update.
 
+
 ## Verification status
 
-- No automated tests cover multi-owner behavior (tests are paused, see `CLAUDE.md`). Untested: owner-scoped SQL, per-owner checkpoint, token and processed-message handling, `SyncOwners` isolation, the `/scan-email` response, `bank_holder_name` matching, and the `UpdateTransaction` owner derivation.
+- No automated tests cover multi-owner behavior (tests are paused, see `CLAUDE.md`). Untested: owner-scoped SQL, per-owner checkpoint, token and processed-message handling, `SyncOwners` isolation, the `/scan-email` response, `bank_holder_name` matching, and the `UpdateTransaction` owner derivation. UpdateTransaction` owner derivation, the `AccountDestOwnerID` destination lookup, the card mapping in `handleTransaksiBCA`, and the `OR ad.owner_id` list filter.
 - Owner switching in the dashboard has been checked manually. Gmail sync for a second owner had not been run when this was written.
