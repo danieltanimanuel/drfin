@@ -2,6 +2,7 @@ package gmail
 
 import (
 	"context"
+	"drfin/app/categoryrules"
 	"drfin/app/shared/logdr"
 	"drfin/app/transactions"
 	"fmt"
@@ -47,5 +48,6 @@ func (s *Service) handleCreditCardBCA(ctx context.Context, data *GmailExtractedD
 		Status:      "Waiting",
 		Source:      "Email",
 	}
-	return s.saveTransaction(ctx, data.OwnerID, dto)
+	s.applyCategory(ctx, dto, categoryrules.Keys{Description: dto.Description})
+	return s.saveTransaction(ctx, data, dto)
 }

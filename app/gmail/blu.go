@@ -3,6 +3,7 @@ package gmail
 import (
 	"context"
 	"database/sql"
+	"drfin/app/categoryrules"
 	"drfin/app/shared/logdr"
 	"drfin/app/transactions"
 	"fmt"
@@ -51,7 +52,7 @@ func (s *Service) handleTransaksiBlu(ctx context.Context, data *GmailExtractedDa
 			Status:      "Waiting",
 			Source:      "Email",
 		}
-		return s.saveTransaction(ctx, data.OwnerID, dto)
+		return s.saveTransaction(ctx, data, dto)
 	case "BI-FAST":
 		amount, ok := ParseAmount(mapData["Total"], EmailTitleTransaksiBlu)
 		if !ok {
@@ -72,7 +73,11 @@ func (s *Service) handleTransaksiBlu(ctx context.Context, data *GmailExtractedDa
 			Status:      "Waiting",
 			Source:      "Email",
 		}
-		return s.saveTransaction(ctx, data.OwnerID, dto)
+		s.applyCategory(ctx, dto, categoryrules.Keys{
+			Description: dto.Description,
+			DestAccount: mapData["Beneficiary"], // already digits only
+		})
+		return s.saveTransaction(ctx, data, dto)
 	case "QRIS":
 		amount, ok := ParseAmount(mapData["Nominal Tagihan"], EmailTitleTransaksiBlu)
 		if !ok {
@@ -93,7 +98,11 @@ func (s *Service) handleTransaksiBlu(ctx context.Context, data *GmailExtractedDa
 			Status:      "Waiting",
 			Source:      "Email",
 		}
-		return s.saveTransaction(ctx, data.OwnerID, dto)
+		s.applyCategory(ctx, dto, categoryrules.Keys{
+			Description: dto.Description,
+			MerchantPAN: mapData["MPAN"],
+		})
+		return s.saveTransaction(ctx, data, dto)
 	}
 	return nil
 }

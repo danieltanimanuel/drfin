@@ -9,7 +9,7 @@ A personal finance web application for tracking accounts and transactions, with 
 - Maintain account balances when transactions are created or updated.
 - Render a web dashboard with account summaries, transaction history, and expense-category summaries.
 - Trigger Gmail synchronization through `POST /scan-email`.
-- Support multiple owners (rows in `users`), each with their own Gmail mailbox, accounts, transactions and sync state; account groups, categories and transaction types are shared. `POST /scan-email?owner=<id>` syncs one owner, no parameter syncs all. The dashboard has a sidebar to switch owners (`/dashboard?owner=<id>`, default 1). See [docs/MULTI_OWNER.md](docs/MULTI_OWNER.md).
+- Support multiple owners (rows in `users`), each with their own Gmail mailbox, accounts, transactions and sync state; account groups, categories and transaction types are shared. `POST /scan-email?owner=<id>` syncs one owner, no parameter syncs all. The dashboard sidebar has an "All" view first (default, `/dashboard`: combined transactions, income/expense/net, expense breakdown and cash flow of every owner; accounts are shown one owner at a time with arrows) and one entry per owner (`/dashboard?owner=<id>`).. See [docs/MULTI_OWNER.md](docs/MULTI_OWNER.md).
 - Parse selected BCA, blu, and BCA credit-card notification formats.
 - Post BCA QRIS payments to `CC BCA` or `Tahapan Gold` based on the email's `Source of Fund` field (empty falls back to `Tahapan Gold`).
 - Import BCA MyBCA pocket transfers as `Transfer` transactions: `Tahapan Gold` → pocket, pocket → pocket, and pocket → `Tahapan Gold`. Pocket accounts must exist as `MyBCAPocket <pocket name>` (for example `MyBCAPocket Mam`).

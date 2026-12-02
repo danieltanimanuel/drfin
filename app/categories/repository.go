@@ -108,3 +108,50 @@ func (r *Repository) DeleteCategory(id int) error {
 	}
 	return nil
 }
+
+// GetBudgets returns every category budget, ordered by category name.
+func (r *Repository) GetBudgets() ([]Budget, error) {
+	rows, err := r.db.Query(`
+		SELECT b.category_id, c.name, b.amount::text
+		FROM category_budgets b
+		JOIN categories c ON c.id = b.category_id
+		ORDER BY c.name ASC`)
+	if err != nil {
+		log.Printf("Error fetching budgets: %v", err)
+		return nil, fmt.Errorf("could not retrieve budgets: %w", err)
+	}
+	defer rows.Close()
+
+	var budgets []Budget
+	for rows.Next() {
+		var b Budget
+		if err := rows.Scan(&b.CategoryID, &b.CategoryName, &b.Amount); err != nil {
+			return nil, fmt.Errorf("could not scan budget: %w", err)
+		}
+		budgets = append(budgets, b)
+	}
+	return budgets, rows.Err()
+}
+
+// SetBudget creates or replaces the monthly budget of a category.
+func (r *Repository) SetBudget(categoryID int, amount string) error {
+	_, err := r.db.Exec(`
+		INSERT INTO category_budgets (category_id, amount) VALUES ($1, $2::numeric)
+		ON CONFLICT (category_id) DO UPDATE SET amount = EXCLUDED.amount`,
+		categoryID, amount)
+	if err != nil {
+		log.Printf("Error saving budget: %v", err)
+		return fmt.Errorf("could not save budget: %w", err)
+	}
+	return nil
+}
+
+// DeleteBudget removes the budget of a category (no error if there is none).
+func (r *Repository) DeleteBudget(categoryID int) error {
+	_, err := r.db.Exec(`DELETE FROM category_budgets WHERE category_id = $1`, categoryID)
+	if err != nil {
+		log.Printf("Error deleting budget: %v", err)
+		return fmt.Errorf("could not delete budget: %w", err)
+	}
+	return nil
+}

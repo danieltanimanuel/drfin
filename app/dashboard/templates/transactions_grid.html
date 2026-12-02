@@ -1,5 +1,19 @@
+{{if .Chips}}
+<div class="day-pager">
+  <button type="button" class="pager-btn" data-day="{{.NewerDay}}"{{if not .NewerDay}} disabled{{end}} title="Newer day">‹</button>
+  <button type="button" class="pager-btn" data-day="{{.OlderDay}}"{{if not .OlderDay}} disabled{{end}} title="Older day">›</button>
+  <div class="day-chips">
+    {{range .Chips}}
+      <button type="button" class="day-chip{{if .Selected}} is-selected{{end}}" data-day="{{.Key}}" aria-pressed="{{.Selected}}">{{.Label}}<em>{{.Count}}</em></button>
+    {{end}}
+  </div>
+  <button type="button" class="pager-btn" data-day="latest3">Latest 3</button>
+  <button type="button" class="pager-btn" data-day="all">All</button>
+</div>
+<p class="muted day-hint">Click a day to view it. Ctrl/Shift-click adds or removes days.</p>
+{{end}}
 <div class="transaction-list">
-  {{range .}}
+  {{range .Selected}}
     <div class="day-section">
       <div class="day-header">
         <span class="day-date">{{formatDate .Date }}</span>
@@ -17,14 +31,9 @@
         <thead>
           <tr>
             <th>Type</th>
-            <th>Category</th>
-            <th>Account</th>
-            <th>Destination</th>
             <th>Description</th>
             <th class="amount-col">Amount</th>
-            <th>Edit</th>
-            <th>Split</th>
-            <th>Cancel</th>
+            <th>Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -42,63 +51,42 @@
                   {{.Type.Name}}
                 </span>
                 {{if eq .Status "Cancelled"}}<span class="status-badge status-cancelled">Cancelled</span>{{end}}
-              </td>
-              <td class="text-left">
-                {{if eq .Type.Name "Transfer"}}
-                  -
-                {{else}}
-                  <span class="category-badge
-                    {{if eq .Category.Name "Unknown"}}
-                      category-unknown
-                    {{else}}
-                      category-known
-                    {{end}}">
-                    {{.Category.Name}}
-                  </span>
+                {{if ne .Type.Name "Transfer"}}
+                  <div class="cell-sub">
+                    <span class="category-badge {{if eq .Category.Name "Unknown"}}category-unknown{{else}}category-known{{end}}">{{.Category.Name}}</span>
+                  </div>
                 {{end}}
               </td>
-              <td class="text-left">{{.Account.Name}}</td>
-              <td class="text-left"> {{if .AccountDest}} {{.AccountDest.Name}} {{else}} - {{end}} </td>
-              <td class="text-left">{{.Description}}</td>
+
+              <td class="text-left">
+                <div class="cell-main" title="{{.Description}}">{{.Description}}</div>
+                <div class="cell-sub">{{if .OwnerName}}{{.OwnerName}} · {{end}}{{.Account.Name}}{{if .AccountDest}} → {{.AccountDest.Name}}{{end}}</div>
+              </td>
 
               <td class="text-right {{if eq .Type.Name "Expense"}}expense{{else if eq .Type.Name "Transfer"}}transfer{{else}}income{{end}}">
                 Rp. {{formatNumber .Amount}}
               </td>
 
-              <td>
+              <td class="txn-actions">
                 {{if ne .Status "Cancelled"}}
-                <button
-                  type="button"
-                  class="edit-btn"
-                  data-id="{{.ID}}">
-                  Edit
-                </button>
-                {{end}}
-              </td>
-
-              <td> 
-                {{if and (ne .Status "Cancelled") (eq .Type.Name "Expense")}}
-                <button
-                  type="button"
-                  class="split-btn"
-                  data-id="{{.ID}}"
-                  data-amount="{{.AmountPlain}}"
-                  title="Keep part as Expense, move the rest to an Adjustment">
-                  Split
-                </button>
-                {{end}}
-              </td>
-
-              <td>
-                {{if ne .Status "Cancelled"}}
-                <button
-                  type="button"
-                  class="delete-btn cancel-transaction-btn"
-                  data-id="{{ .ID }}"
-                  title="Cancel transaction"
-                >
-                  🗑
-                </button>
+                  <button type="button" class="edit-btn" data-id="{{.ID}}">Edit</button>
+                  {{if eq .Type.Name "Expense"}}
+                    <button
+                      type="button"
+                      class="split-btn"
+                      data-id="{{.ID}}"
+                      data-amount="{{.AmountPlain}}"
+                      title="Keep part as Expense, move the rest to an Adjustment">
+                      Split
+                    </button>
+                  {{end}}
+                  <button
+                    type="button"
+                    class="delete-btn cancel-transaction-btn"
+                    data-id="{{ .ID }}"
+                    title="Cancel transaction">
+                    🗑
+                  </button>
                 {{end}}
               </td>
             </tr>
@@ -107,5 +95,7 @@
       </table>
 
     </div>
+  {{else}}
+    <p class="muted">No transactions in this month.</p>
   {{end}}
 </div>

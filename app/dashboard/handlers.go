@@ -14,6 +14,7 @@ import (
 	"math/big"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gorilla/mux"
@@ -59,9 +60,9 @@ func (h *Handler) RegisterHandler(router *mux.Router) {
 	router.HandleFunc("/dashboard/accounts/new", h.AccountCreateForm).Methods("GET")
 	router.HandleFunc("/dashboard/overview", h.OverviewGrid)
 	router.HandleFunc("/dashboard/cashflow", h.CashflowGrid)
-	router.HandleFunc("/dashboard/recent", h.RecentGrid)
 	router.HandleFunc("/dashboard/pie", h.PieGrid)
 	router.HandleFunc("/dashboard/categories", h.GetExpenseCategoryAggregates)
+	router.HandleFunc("/dashboard/categories/{id}/budget", h.SetCategoryBudget).Methods("PUT")
 	router.HandleFunc("/dashboard/transactions", h.TransactionsGrid)
 	router.HandleFunc(
 		"/dashboard/transactions/new",
@@ -91,19 +92,29 @@ func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	view := ShellView{Owners: list, SelectedOwnerID: ownerID}
-	found := false
-	for _, o := range list {
-		if o.ID == ownerID {
-			view.SelectedName = o.DisplayName()
-			found = true
-			break
-		}
-	}
-	if !found {
-		http.Error(w, "owner not found", http.StatusNotFound)
+	month, ok := monthFromRequest(w, r)
+	if !ok {
 		return
 	}
+
+	view := ShellView{Owners: list, IsAll: ownerID == nil, SelectedName: "All", SelectedMonth: month.Format("2006-01")}
+	if ownerID != nil {
+		view.SelectedOwnerID = *ownerID
+		found := false
+		for _, o := range list {
+			if o.ID == *ownerID {
+				view.SelectedName = o.DisplayName()
+				found = true
+				break
+			}
+		}
+		if !found {
+			http.Error(w, "owner not found", http.StatusNotFound)
+			return
+		}
+	}
+
+	// ... existing code ... (render call unchanged)
 
 	// Just render the shell (AJAX will load grids)
 	err = h.renderer.Render(w, "dashboard/templates/", "dashboard.html", view)
@@ -117,24 +128,55 @@ func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 // ----------------------
 func (h *Handler) AccountsGrid(w http.ResponseWriter, r *http.Request) {
 	ownerID, ok := ownerFromRequest(w, r); if !ok { return }
-	accountsInq, err := h.accountService.GetAllAccounts(&ownerID)
+
+	var data AccountsView
+	scope := ownerID
+	if ownerID == nil {
+		// All view: show one owner's accounts at a time, with arrows to switch.
+		list, err := h.ownerRepository.List()
+		if err != nil {
+			http.Error(w, "failed to load owners", http.StatusInternalServerError)
+			return
+		}
+		if len(list) > 0 {
+			picked, ok := accountOwnerFromRequest(w, r)
+			if !ok {
+				return
+			}
+			idx := 0
+			for i, o := range list {
+				if o.ID == picked {
+					idx = i
+				}
+			}
+			data.ShowSwitcher = true
+			data.OwnerName = list[idx].DisplayName()
+			data.PrevOwnerID = list[(idx-1+len(list))%len(list)].ID
+			data.NextOwnerID = list[(idx+1)%len(list)].ID
+			id := list[idx].ID
+			scope = &id
+		}
+	}
+
+	accountsInq, err := h.accountService.GetAllAccounts(scope)
 	if err != nil {
 		http.Error(w, "failed to load accounts", http.StatusInternalServerError)
 		return
 	}
 
-	err = h.renderer.Render(w, "dashboard/templates/", "accounts_grid.html", buildAccountSections(accountsInq))
+	data.Blocks = buildOverview(time.Now(), new(big.Rat), new(big.Rat), accountsInq).Blocks
+	data.Sections = buildAccountSections(accountsInq)
+	err = h.renderer.Render(w, "dashboard/templates/", "accounts_grid.html", data)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
 }
-
 // ----------------------
 // Pie Grid (JSON only)
 // ----------------------
 func (h *Handler) PieGrid(w http.ResponseWriter, r *http.Request) {
 	ownerID, ok := ownerFromRequest(w, r); if !ok { return }
-	accountsInq, err := h.accountService.GetAllAccounts(&ownerID)
+	accountsInq, err := h.accountService.GetAllAccounts(ownerID)
 	if err != nil {
 		http.Error(w, "failed to load pie data", http.StatusInternalServerError)
 		return
@@ -153,13 +195,25 @@ func (h *Handler) TransactionsGrid(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	ownerID, ok := ownerFromRequest(w, r); if !ok { return }
-	transactionInq, err := h.transactionService.GetAllTransactions(ctx, &ownerID)
+	month, ok := monthFromRequest(w, r)
+	if !ok {
+		return
+	}
+	
+	allDays, err := h.transactionService.GetAllTransactions(ctx, ownerID)
 	if err != nil {
 		http.Error(w, "failed to load transactions", http.StatusInternalServerError)
 		return
 	}
+	if ownerID == nil {
+		if err := h.labelOwners(allDays); err != nil {
+			http.Error(w, "failed to load owners", http.StatusInternalServerError)
+			return
+		}
+	}
 
-	err = h.renderer.Render(w, "dashboard/templates/", "transactions_grid.html", transactionInq)
+	view := buildTransactionsView(month, allDays, r.URL.Query().Get("days"))
+	err = h.renderer.Render(w, "dashboard/templates/", "transactions_grid.html", view)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
@@ -168,7 +222,7 @@ func (h *Handler) TransactionsGrid(w http.ResponseWriter, r *http.Request) {
 // GetTransactionAccountGroups handles GET requests to retrieve all transaction accountgroups
 func (h *Handler) GetAllAcounts(w http.ResponseWriter, r *http.Request) {
 	ownerID, ok := ownerFromRequest(w, r); if !ok { return }
-	accountsInq, err := h.accountService.GetAllAccounts(&ownerID)
+	accountsInq, err := h.accountService.GetAllAccounts(ownerID)
 	if err != nil {
 		http.Error(w, "Failed to retrieve accounts", http.StatusInternalServerError)
 		return
@@ -333,65 +387,94 @@ func (h *Handler) GetExpenseCategoryAggregates(w http.ResponseWriter, r *http.Re
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
-	// Example: This Month
-	fromStr := r.URL.Query().Get("from")
-    toStr   := r.URL.Query().Get("to")
-
-	now := time.Now()
-
-	// Default: current month
-	firstDay := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
-	lastDay  := firstDay.AddDate(0, 1, -1)
-
-    var from time.Time
-    var to   time.Time
-    var err  error
-
-    if fromStr == "" {
-		from = firstDay
-	} else {
-		from, err = time.Parse("2006-01-02", fromStr)
-		if err != nil {
-			http.Error(w, "Invalid from date", http.StatusBadRequest)
-			return
-		}
-	}
-
-	if toStr == "" {
-		to = lastDay
-	} else {
-		to, err = time.Parse("2006-01-02", toStr)
-		if err != nil {
-			http.Error(w, "Invalid to date", http.StatusBadRequest)
-			return
-		}
-	}
-
 	ownerID, ok := ownerFromRequest(w, r); if !ok { return }
-	// UPDATED: the query uses BETWEEN, so the upper bound must be the end of the chosen day, not its 00:00
+	month, ok := monthFromRequest(w, r)
+	if !ok {
+		return
+	}
+	from, to := monthRange(month)
 	toEnd := time.Date(to.Year(), to.Month(), to.Day(), 23, 59, 59, 0, to.Location())
-	expenseTotals, err := h.transactionService.GetExpenseCategoryAggregates(
-		ctx,
-		from,
-		toEnd, 
-		&ownerID,
-	)
+
+	expenseTotals, err := h.transactionService.GetExpenseCategoryAggregates(ctx, from, toEnd, ownerID)
 	if err != nil {
 		http.Error(w, "Failed to load category summary", 500)
 		return
 	}
 
-	data := buildCategoryBreakdown(from, to, expenseTotals)
+	cats, err := h.categoryService.GetAllCategories()
+	if err != nil {
+		http.Error(w, "Failed to load categories", 500)
+		return
+	}
+	budgets, err := h.categoryService.GetBudgets()
+	if err != nil {
+		http.Error(w, "Failed to load budgets", 500)
+		return
+	}
 
-	err = h.renderer.Render(
-		w,
-		"dashboard/templates/",
-		"categories_grid.html",
-		data,
-	)
+	err = h.renderer.Render(w, "dashboard/templates/", "categories_grid.html",
+		buildCategoryBreakdown(from, to, expenseTotals, cats, budgets))
 	if err != nil {
 		http.Error(w, err.Error(), 500)
 	}
+}
+
+// SetCategoryBudget sets the monthly budget of a category. An empty or zero
+// amount removes it. Budgets are shared by all owners.
+func (h *Handler) SetCategoryBudget(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(mux.Vars(r)["id"])
+	if err != nil || id <= 0 {
+		http.Error(w, "invalid category id", http.StatusBadRequest)
+		return
+	}
+
+	var payload struct {
+		Amount string `json:"amount"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&payload); err != nil {
+		http.Error(w, "Invalid JSON", http.StatusBadRequest)
+		return
+	}
+
+	amount := strings.TrimSpace(payload.Amount)
+	if amount == "" {
+		if err := h.categoryService.DeleteBudget(id); err != nil {
+			http.Error(w, "failed to remove budget", http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	norm, err := accounts.NormalizeAmount(amount)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	value, ok := new(big.Rat).SetString(norm)
+	if !ok || value.Sign() < 0 {
+		http.Error(w, "budget must be zero or a positive amount", http.StatusBadRequest)
+		return
+	}
+
+	if value.Sign() == 0 {
+		if err := h.categoryService.DeleteBudget(id); err != nil {
+			http.Error(w, "failed to remove budget", http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	if _, err := h.categoryService.GetCategoryByID(id); err != nil {
+		http.Error(w, "category not found", http.StatusNotFound)
+		return
+	}
+	if err := h.categoryService.SetBudget(id, norm); err != nil {
+		http.Error(w, "failed to save budget", http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) CreateTransactionForm(
@@ -405,11 +488,11 @@ func (h *Handler) CreateTransactionForm(
 	}
 
 	ownerID, ok := ownerFromRequest(w, r); if !ok { return }
-	accounts, err := h.accountService.GetAllAccounts(&ownerID)
-	if err != nil {
-		http.Error(w, "failed accounts", 500)
+	if ownerID == nil {
+		http.Error(w, "owner required", http.StatusBadRequest)
 		return
 	}
+	accounts, err := h.accountService.GetAllAccounts(ownerID)
 
 	data := CreateTransactionView{
 		Categories: categories,

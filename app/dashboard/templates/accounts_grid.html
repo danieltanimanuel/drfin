@@ -1,27 +1,43 @@
-{{range .}}
+{{if .ShowSwitcher}}
+<div class="acct-switcher">
+  <button type="button" class="pager-btn" data-account-owner="{{.PrevOwnerID}}" title="Previous owner" aria-label="Previous owner">‹</button>
+  <span class="acct-switcher-name">{{.OwnerName}}</span>
+  <button type="button" class="pager-btn" data-account-owner="{{.NextOwnerID}}" title="Next owner" aria-label="Next owner">›</button>
+</div>
+{{end}}
+{{with .Blocks}}
+<div class="bal-summary">
+  {{range $i, $b := .}}
+    <div class="bal-block{{if eq $i 0}} bal-primary{{end}}" title="{{$b.Hint}}">
+      <span class="bal-label">{{$b.Title}}</span>
+      <span class="bal-value">Rp. {{formatNumber $b.Total}}</span>
+    </div>
+  {{end}}
+</div>
+{{end}}
+{{range .Sections}}
 <section class="acct-group group-{{.Class}}">
   <header class="acct-group-head">
     <h3>{{.Name}}</h3>
     <span class="acct-group-total">Rp. {{formatNumber .Total}}</span>
   </header>
-  <div class="acct-cards">
+  <ul class="acct-list">
     {{range .Cards}}
-      <article class="acct-card group-{{.Class}}">
-        <div class="acct-card-top">
+      <li class="acct-row group-{{.Class}}">
+        <div class="acct-row-main">
           <span class="acct-name">{{.Name}}</span>
-          <span class="group-pill">{{.GroupName}}</span>
+          <span class="acct-balance">Rp. {{formatNumber .Balance}}</span>
+          {{if .ShowCredit}}
+            <span class="acct-credit">
+              <span>Limit Rp. {{formatNumber .CreditLimit}}</span>
+              <span>Avail. Rp. {{formatNumber .AvailableCredit}}</span>
+            </span>
+          {{end}}
         </div>
-        <div class="acct-balance">Rp. {{formatNumber .Balance}}</div>
-        {{if .ShowCredit}}
-          <div class="acct-credit">
-            <span>Limit Rp. {{formatNumber .CreditLimit}}</span>
-            <span>Available Rp. {{formatNumber .AvailableCredit}}</span>
-          </div>
-        {{end}}
-        <button type="button" class="adjust-balance-btn" data-id="{{.ID}}" data-name="{{.Name}}">Adjust balance</button>
-      </article>
+        <button type="button" class="adjust-balance-btn" data-id="{{.ID}}" data-name="{{.Name}}" title="Adjust balance" aria-label="Adjust balance of {{.Name}}">✎</button>
+      </li>
     {{end}}
-  </div>
+  </ul>
 </section>
 {{else}}
   <p class="muted">No accounts found</p>

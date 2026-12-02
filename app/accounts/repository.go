@@ -37,7 +37,7 @@ func parseBigFloat(value interface{}) (*big.Float, error) {
 
 func (r *Repository) GetAllAccounts(ownerID *int) ([]AccountDTO, error) {
 	rows, err := r.db.Query(`
-		SELECT a.id, a.name, a.balance, a.account_group_id, a.status, a.inserted_at, a.closed_at, a.credit_limit,
+		SELECT a.id, a.name, a.balance, a.account_group_id, a.status, a.inserted_at, a.closed_at, a.credit_limit, a.owner_id,
 				 ag.name
 		FROM accounts a
 		LEFT JOIN account_groups ag ON a.account_group_id = ag.id
@@ -54,7 +54,7 @@ func (r *Repository) GetAllAccounts(ownerID *int) ([]AccountDTO, error) {
 		var account AccountDTO
 		var accountGroup accountgroups.AccountGroup
 		var balance, creditLimit []byte
-		if err := rows.Scan(&account.ID, &account.Name, &balance, &accountGroup.ID, &account.Status, &account.InsertedAt, &account.ClosedAt, &creditLimit, &accountGroup.Name); err != nil {
+				if err := rows.Scan(&account.ID, &account.Name, &balance, &accountGroup.ID, &account.Status, &account.InsertedAt, &account.ClosedAt, &creditLimit, &account.OwnerID, &accountGroup.Name); err != nil {
 			log.Printf("Error scanning row: %v", err)
 			return nil, fmt.Errorf("could not scan row: %v", err)
 		}

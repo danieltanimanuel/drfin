@@ -33,7 +33,30 @@ func (r *Repository) Exists(ownerID int, messageID string) (bool, error) {
 	return exists, nil
 }
 
-func (r *Repository) RecordSuccess(ownerID int, messageID string, internalDate int64, transactionID int64) error {
+func (r *Repository) LatestSuccess(ownerID int) (*ProcessedGmailMessage, error) {
+	var m ProcessedGmailMessage
+	var internalDate sql.NullInt64
+	err := r.db.QueryRow(
+		`SELECT gmail_message_id, internal_date, processed_at
+		FROM processed_gmail_messages
+		WHERE owner_id = $1 AND status = 'success'
+		ORDER BY internal_date DESC
+		LIMIT 1`,
+		ownerID,
+	).Scan(&m.GmailMessageID, &internalDate, &m.ProcessedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		logdr.Error("Error fetching latest processed gmail message: %v", err)
+		return nil, err
+	}
+	m.InternalDate = internalDate.Int64
+	m.Status = StatusSuccess
+	return &m, nil
+}
+
+func (r *Repository) RecordSuccess(ownerID int, messageID string, internalDate int64, transactionID *int64) error {
 
 	_, err := r.db.Exec(
 		`INSERT INTO processed_gmail_messages

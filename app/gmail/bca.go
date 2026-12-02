@@ -2,6 +2,7 @@ package gmail
 
 import (
 	"context"
+	"drfin/app/categoryrules"
 	"drfin/app/transactions"
 	"fmt"
 	"strings"
@@ -61,7 +62,7 @@ func (s *Service) handleTransaksiBCA(ctx context.Context, data *GmailExtractedDa
 			Status:      "Waiting",
 			Source:      "Email",
 		}
-		return s.saveTransaction(ctx, data.OwnerID, dto)
+		return s.saveTransaction(ctx, data, dto)
 
 	case "QRIS Payment":
 		amount, ok := ParseAmount(mapData["Total Payment"], EmailTitleTransaksiBCA)
@@ -82,7 +83,11 @@ func (s *Service) handleTransaksiBCA(ctx context.Context, data *GmailExtractedDa
 			Status:      "Waiting",
 			Source:      "Email",
 		}
-		return s.saveTransaction(ctx, data.OwnerID, dto)
+		s.applyCategory(ctx, dto, categoryrules.Keys{
+			Description: dto.Description,
+			MerchantPAN: mapData["Merchant PAN"],
+		})
+		return s.saveTransaction(ctx, data, dto)
 
 	case "Credit Card & Paylater - BCA":
 		amount, ok := ParseAmount(mapData["Total Payment"], EmailTitleTransaksiBCA)
@@ -105,7 +110,7 @@ func (s *Service) handleTransaksiBCA(ctx context.Context, data *GmailExtractedDa
 			strings.TrimSpace(mapData["Name"]) == otherOwnerCardName {
 			dto.AccountDestOwnerID = otherOwnerID
 		}
-		return s.saveTransaction(ctx, data.OwnerID, dto)
+		return s.saveTransaction(ctx, data, dto)
 	
 	case "Flazz Top Up":
 		amount, ok := ParseAmount(mapData["Top Up Amount"], EmailTitleTransaksiBCA)
@@ -122,14 +127,14 @@ func (s *Service) handleTransaksiBCA(ctx context.Context, data *GmailExtractedDa
 			Status:      "Waiting",
 			Source:      "Email",
 		}
-		return s.saveTransaction(ctx, data.OwnerID, dto)
+		return s.saveTransaction(ctx, data, dto)
 
 	case "Pocket Transaction":
 		dto, err := buildPocketTransferDTO(mapData, tradeDate)
 		if err != nil {
 			return err
 		}
-		return s.saveTransaction(ctx, data.OwnerID, dto)
+		return s.saveTransaction(ctx, data, dto)
 	}
 	return nil
 }

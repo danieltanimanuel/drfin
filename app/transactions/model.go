@@ -52,6 +52,7 @@ type TransactionDTO struct {
 	InsertedAt    time.Time       `json:"inserted_at"`
 	LastUpdatedAt time.Time       `json:"last_updated_at"`
 	ConfirmedAt   *time.Time      `json:"confirmed_at"`
+	OwnerName     string          `json:"owner_name,omitempty"`
 }
 
 // AmountPlain returns the amount as an unformatted 2-decimal string for form inputs.

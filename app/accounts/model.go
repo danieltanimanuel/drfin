@@ -29,6 +29,7 @@ type AccountDTO struct {
 	InsertedAt    time.Time                  `json:"inserted_at"`
 	ClosedAt      sql.NullTime               `json:"closed_at"`
 	CreditLimit   *big.Float                 `json:"credit_limit"`
+	OwnerID       int                        `json:"owner_id"`
 }
 
 type AccountPage struct {

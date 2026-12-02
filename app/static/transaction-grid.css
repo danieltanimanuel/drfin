@@ -50,31 +50,33 @@
 }
 
 .transaction-table th:nth-child(1),
-.transaction-table td:nth-child(1) { width: 12%; }
-
-.transaction-table th:nth-child(2),
-.transaction-table td:nth-child(2) { width: 12%; }
+.transaction-table td:nth-child(1) { width: 17%; }
 
 .transaction-table th:nth-child(3),
-.transaction-table td:nth-child(3) { width: 12%; }
+.transaction-table td:nth-child(3) { width: 16%; }
 
 .transaction-table th:nth-child(4),
-.transaction-table td:nth-child(4) { width: 12%; }
+.transaction-table td:nth-child(4) { width: 150px; }
 
-.transaction-table th:nth-child(5),
-.transaction-table td:nth-child(5) { width: 28%; }
+.transaction-table td { vertical-align: middle; line-height: 1.25; }
 
-.transaction-table th:nth-child(6),
-.transaction-table td:nth-child(6) { width: 12%; }
+.cell-main {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
-.transaction-table th:nth-child(7),
-.transaction-table td:nth-child(7) { width: 6%; }
+.cell-sub {
+  margin-top: 2px;
+  font-size: 0.78rem;
+  color: #6b7280;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
-.transaction-table th:nth-child(8),
-.transaction-table td:nth-child(8) { width: 6%; }
-
-.transaction-table th:nth-child(9),
-.transaction-table td:nth-child(9) { width: 6%; }
+.txn-actions { white-space: nowrap; }
+.txn-actions button { margin-right: 2px; }
 
 .category {
   padding: 4px 8px;

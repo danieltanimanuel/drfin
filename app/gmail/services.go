@@ -3,17 +3,19 @@ package gmail
 import (
 	"context"
 	"drfin/app/accounts"
+	"drfin/app/categoryrules"
 	"drfin/app/lastemail"
+	"drfin/app/owners"
 	"drfin/app/processedgmail"
 	"drfin/app/shared/logdr"
 	"drfin/app/transactions"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
-	"google.golang.org/api/gmail/v1"
-	"errors"
-	"drfin/app/owners"
 	"strings"
+
+	"google.golang.org/api/gmail/v1"
 )
 
 type AmountFormat string
@@ -37,6 +39,8 @@ type Service struct {
 	lastEmailRepository      *lastemail.Repository
 	processedGmailRepository *processedgmail.Repository
 	ownerRepository 		 *owners.Repository
+	progress                 *progressTracker
+	categoryRuleRepository 	 *categoryrules.Repository
 }
 
 // ErrSkipEmail is returned by a handler to say "intentionally not imported".
@@ -47,8 +51,9 @@ func NewService(transactionService *transactions.Service,
 	accountService *accounts.Service,
 	lastEmailRepository *lastemail.Repository,
 	processedGmailRepository *processedgmail.Repository,
-	ownerRepository *owners.Repository) *Service {
-	return &Service{transactionService: transactionService, accountService: accountService, lastEmailRepository: lastEmailRepository, processedGmailRepository: processedGmailRepository, ownerRepository: ownerRepository}
+	ownerRepository *owners.Repository,
+	categoryRuleRepository *categoryrules.Repository) *Service {
+	return &Service{transactionService: transactionService, accountService: accountService, lastEmailRepository: lastEmailRepository, processedGmailRepository: processedGmailRepository, ownerRepository: ownerRepository, progress: newProgressTracker(), categoryRuleRepository: categoryRuleRepository}
 }
 
 func shouldProcessTitle(format EmailTitle) bool {
@@ -73,6 +78,7 @@ func IsAllowedEmailTitle(subject string) bool {
 }
 
 func (s *Service) syncMail(ctx context.Context, owner owners.Owner) error {
+	s.progress.phase(owner.ID, PhaseListing)
 	srv, err := authO2(owner.ID)
 	if err != nil {
 		return err
@@ -93,9 +99,10 @@ func (s *Service) syncMail(ctx context.Context, owner owners.Owner) error {
 	msgs, err := listMessages(srv, "me", query)
 	if err != nil {
 		logdr.Info("Unable to get last email", err)
-		return err
+		return fmt.Errorf("list gmail messages: %w", err)
 	}
 	logdr.Info("msg list length : ", "length", len(msgs))
+	s.progress.listed(owner.ID, len(msgs))
 
 	var fullMsgs []*gmail.Message
 
@@ -103,9 +110,11 @@ func (s *Service) syncMail(ctx context.Context, owner owners.Owner) error {
 	for _, m := range msgs {
 		msg, err := fetchMessageByID(srv, "me", m.Id)
 		if err != nil {
-			return err
+			s.progress.failure(owner.ID, SyncFailure{GmailID: m.Id, Error: err.Error()})
+			return fmt.Errorf("fetch gmail message %s: %w", m.Id, err)
 		}
 		fullMsgs = append(fullMsgs, msg)
+		s.progress.fetched(owner.ID, len(fullMsgs))
 		logdr.Info("Progress bar " + fmt.Sprint(len(fullMsgs)) + "/" + fmt.Sprint(len(msgs)))
 	}
 
@@ -117,26 +126,30 @@ func (s *Service) syncMail(ctx context.Context, owner owners.Owner) error {
 
 	totalChecked := 0
 	totalProcessed := 0
+	var syncErr error
 
 	// 🔐 Strategy-B variable
 	safeInternalDate := lastInternalDate
 
 	for _, message := range fullMsgs {
 		totalChecked++
+		s.progress.checking(owner.ID, totalChecked)
 
 		title := extractMailTitle(message)
 
 		// Millisecond-precision cutoff
 		if message.InternalDate <= lastInternalDate {
 			logdr.Info("Skip this email because of internal date", "Email Title", title, "Email ID", message.Id)
+			s.progress.skipped(owner.ID)
 			continue
 		}
 
-		// Skip if not in the list of should process title
 		if !shouldProcessTitle(EmailTitle(title)) {
 			logdr.Info("Skip this email because its not in the listed title", "Email Title", title, "Email ID", message.Id)
+			s.progress.skipped(owner.ID)
 			continue
 		}
+
 
 		// Skip if already successfully processed
 		exists, err := s.processedGmailRepository.Exists(owner.ID, message.Id)
@@ -146,6 +159,7 @@ func (s *Service) syncMail(ctx context.Context, owner owners.Owner) error {
 
 		if exists {
 			logdr.Info("Skip this email because its already been processed", "Email Title", title, "Email ID", message.Id)
+			s.progress.skipped(owner.ID)
 			continue
 		}
 
@@ -154,27 +168,37 @@ func (s *Service) syncMail(ctx context.Context, owner owners.Owner) error {
 		data, err := s.processMessage(ctx, owner, message)
 		if errors.Is(err, ErrSkipEmail) {
 			logdr.Warn("Skipping email: unsupported currency", "email_id", message.Id, "subject", title)
-			// Record as processed so it is not retried, and let the checkpoint advance.
-			_ = s.processedGmailRepository.RecordSuccess(owner.ID, message.Id, message.InternalDate, 0)
+			if rerr := s.processedGmailRepository.RecordSuccess(owner.ID, message.Id, message.InternalDate, nil); rerr != nil {
+				s.progress.failure(owner.ID, newSyncFailure(message, rerr))
+				syncErr = fmt.Errorf("gmail id %s (%q): record skip: %w", message.Id, title, rerr)
+				break
+			}
 			safeInternalDate = message.InternalDate
+			s.progress.skipped(owner.ID)
 			continue
 		}
 		if err != nil {
 			s.failMessage(owner.ID, message, title, data, err)
+			s.progress.failure(owner.ID, newSyncFailure(message, err))
+			syncErr = fmt.Errorf("gmail id %s (%q): %w", message.Id, title, err)
 			break
 		}
 
 		// ✅ SUCCESS
-		_ = s.processedGmailRepository.RecordSuccess(
-			owner.ID,
-			message.Id,
-			message.InternalDate,
-			0, // optional transaction ID
-		)
+		if rerr := s.processedGmailRepository.RecordSuccess(owner.ID, message.Id, message.InternalDate, data.TransactionID); rerr != nil {
+			txID := "none"
+			if data.TransactionID != nil {
+				txID = strconv.FormatInt(*data.TransactionID, 10)
+			}
+			s.progress.failure(owner.ID, newSyncFailure(message, rerr))
+			syncErr = fmt.Errorf("gmail id %s (%q): transaction created (id=%s) but not recorded: %w", message.Id, title, txID, rerr)
+			break
+		}
 
 		safeInternalDate = message.InternalDate
 
 		totalProcessed++
+		s.progress.imported(owner.ID)
 	}
 
 	logdr.Info("Sync finished")
@@ -188,7 +212,7 @@ func (s *Service) syncMail(ctx context.Context, owner owners.Owner) error {
 			return err
 		}
 	}
-	return nil
+	return syncErr
 }
 
 // --------------------

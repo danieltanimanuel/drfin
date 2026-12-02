@@ -2,12 +2,15 @@ package dashboard
 
 import (
 	"fmt"
+	"html/template"
 	"math"
 	"math/big"
 	"sort"
+	"strings"
 	"time"
 
 	"drfin/app/accounts"
+	"drfin/app/categories"
 	"drfin/app/transactions"
 )
 
@@ -99,22 +102,53 @@ type CategoryBreakdownView struct {
 	CurrentMonthEnd   string
 	Total             *big.Float
 	Items             []CategoryRowView
+	Unused            []UnusedBudgetView  // budgeted categories with no spend in the period
+	Categories        []categories.Category // for the "set budget" picker
+	Slices            []ShareSliceView      // pie legend, share of total spend
+	PieStyle          template.CSS          // conic-gradient for the pie
 }
 
 type CategoryRowView struct {
+	ID       int
 	Name     string
 	Amount   *big.Float
-	PctLabel string  // e.g. "12.3"
-	Bar      float64 // 0-100
+
+	HasBudget      bool
+	Budget         *big.Float
+	BudgetPlain    string  // "1500000.00", for the edit prompt
+	BudgetPctLabel string  // spent / budget, can exceed 100
+	BudgetBar      float64 // capped at 100
+	BudgetOver     bool
 }
 
-type RecentTxnView struct {
-	Txn          transactions.TransactionDTO
-	Class        string // income, expense, transfer, adjustment, other
-	Sign         string // "+", "-" or ""
-	Amount       *big.Float
-	ShowCategory bool
-	ShowDest     bool
+type ShareSliceView struct {
+	Name     string
+	Pct      float64
+	PctLabel string
+	Color    string
+}
+
+const maxShareSlices = 6
+
+var sliceColors = []string{"#2f5bea", "#0e8a8a", "#d17a22", "#8a5cc2", "#c62828", "#16794c"}
+
+const otherSliceColor = "#9ca3af"
+
+type UnusedBudgetView struct {
+	ID          int
+	Name        string
+	Budget      *big.Float
+	BudgetPlain string
+}
+
+type AccountsView struct {
+	Blocks   []BalanceBlock
+	Sections []AccountSectionView
+
+	ShowSwitcher bool
+	OwnerName    string
+	PrevOwnerID  int
+	NextOwnerID  int
 }
 
 // monthTotal is the exact income/expense of one month.
@@ -357,7 +391,23 @@ func buildCashflow(months []monthTotal) CashflowView {
 	return view
 }
 
-func buildCategoryBreakdown(from, to time.Time, aggs []transactions.CategoryAggregate) CategoryBreakdownView {
+func buildCategoryBreakdown(
+	from, to time.Time,
+	aggs []transactions.CategoryAggregate,
+	cats []categories.Category,
+	budgets []categories.Budget,
+) CategoryBreakdownView {
+	idByName := make(map[string]int, len(cats))
+	for _, c := range cats {
+		idByName[c.Name] = c.ID
+	}
+	budgetByID := make(map[int]*big.Rat, len(budgets))
+	for _, b := range budgets {
+		if v, ok := new(big.Rat).SetString(b.Amount); ok && v.Sign() > 0 {
+			budgetByID[b.CategoryID] = v
+		}
+	}
+
 	amounts := make([]*big.Rat, len(aggs))
 	total := new(big.Rat)
 	for i, a := range aggs {
@@ -365,18 +415,48 @@ func buildCategoryBreakdown(from, to time.Time, aggs []transactions.CategoryAggr
 		total.Add(total, amounts[i])
 	}
 
+	slices, pieStyle := buildShareSlices(aggs, amounts, total)
+
+	spent := make(map[int]bool)
 	rows := make([]CategoryRowView, 0, len(aggs))
 	for i, a := range aggs {
-		pct := 0.0
-		if total.Sign() > 0 {
-			f, _ := new(big.Rat).Quo(amounts[i], total).Float64()
-			pct = f * 100
+		id := idByName[a.CategoryName]
+		budget := budgetByID[id] // nil when the category has no budget
+		if budget != nil && amounts[i].Sign() <= 0 {
+			continue // no real spend: listed under Unused
 		}
-		rows = append(rows, CategoryRowView{
+
+		row := CategoryRowView{
+			ID:       id,
 			Name:     a.CategoryName,
 			Amount:   a.TotalAmount,
-			PctLabel: fmt.Sprintf("%.1f", pct),
-			Bar:      math.Round(pct*10) / 10,
+		}
+		
+		if budget != nil {
+			f, _ := new(big.Rat).Quo(amounts[i], budget).Float64()
+			used := f * 100
+			row.HasBudget = true
+			row.Budget = ratFloat(budget)
+			row.BudgetPlain = budget.FloatString(2)
+			row.BudgetPctLabel = fmt.Sprintf("%.1f", used)
+			row.BudgetBar = math.Min(math.Round(used*10)/10, 100)
+			row.BudgetOver = amounts[i].Cmp(budget) > 0
+			spent[id] = true
+		}
+		rows = append(rows, row)
+	}
+
+	var unused []UnusedBudgetView
+	for _, b := range budgets {
+		v := budgetByID[b.CategoryID]
+		if v == nil || spent[b.CategoryID] {
+			continue
+		}
+		unused = append(unused, UnusedBudgetView{
+			ID:          b.CategoryID,
+			Name:        b.CategoryName,
+			Budget:      ratFloat(v),
+			BudgetPlain: v.FloatString(2),
 		})
 	}
 
@@ -385,60 +465,61 @@ func buildCategoryBreakdown(from, to time.Time, aggs []transactions.CategoryAggr
 		CurrentMonthEnd:   to.Format("2006-01-02"),
 		Total:             ratFloat(total),
 		Items:             rows,
+		Unused:            unused,
+		Categories:        cats,
+		Slices:            slices,
+		PieStyle:          pieStyle,
 	}
 }
 
-// buildRecent flattens the day groups (already newest day first, newest id
-// first within a day) and returns the first `limit` non-cancelled rows.
-func buildRecent(days []transactions.DailyTransactionsDTO, limit int) []RecentTxnView {
-	rows := make([]RecentTxnView, 0, limit)
-	for _, day := range days {
-		for _, tx := range day.Transactions {
-			if tx.Status == transactions.StatusCancelled {
-				continue
-			}
-			rows = append(rows, recentRow(tx))
-			if len(rows) == limit {
-				return rows
-			}
-		}
+// buildShareSlices returns the pie slices (top categories plus "Other") and the
+// CSS gradient that draws them. Percentages are for display only.
+func buildShareSlices(aggs []transactions.CategoryAggregate, amounts []*big.Rat, total *big.Rat) ([]ShareSliceView, template.CSS) {
+	if total.Sign() <= 0 {
+		return nil, ""
 	}
-	return rows
-}
+	pctOf := func(v *big.Rat) float64 {
+		f, _ := new(big.Rat).Quo(v, total).Float64()
+		return f * 100
+	}
 
-func recentRow(tx transactions.TransactionDTO) RecentTxnView {
-	row := RecentTxnView{
-		Txn:          tx,
-		Class:        "other",
-		Amount:       tx.Amount,
-		ShowCategory: true,
-	}
-	switch tx.Type.Name {
-	case "Income":
-		row.Class = "income"
-		row.Sign = "+"
-	case "Expense":
-		row.Class = "expense"
-		row.Sign = "-"
-	case "Transfer":
-		row.Class = "transfer"
-		row.ShowCategory = false
-		// Only transfers have a meaningful destination; other types may
-		// carry a stored destination that the balance logic ignores.
-		row.ShowDest = tx.AccountDest != nil
-	case "Adjustment":
-		row.Class = "adjustment"
-		row.ShowCategory = false
-		// The stored amount is a signed delta; show it as sign + magnitude.
-		if tx.Amount != nil {
-			switch tx.Amount.Sign() {
-			case -1:
-				row.Sign = "-"
-				row.Amount = new(big.Float).Abs(tx.Amount)
-			case 1:
-				row.Sign = "+"
-			}
+	var slices []ShareSliceView
+	other := new(big.Rat)
+	for i, a := range aggs {
+		if amounts[i].Sign() <= 0 {
+			continue
+		}
+		if len(slices) < maxShareSlices {
+			p := pctOf(amounts[i])
+			slices = append(slices, ShareSliceView{
+				Name: a.CategoryName, Pct: p,
+				PctLabel: fmt.Sprintf("%.1f", p), Color: sliceColors[len(slices)],
+			})
+		} else {
+			other.Add(other, amounts[i])
 		}
 	}
-	return row
+	if other.Sign() > 0 {
+		p := pctOf(other)
+		slices = append(slices, ShareSliceView{
+			Name: "Other", Pct: p, PctLabel: fmt.Sprintf("%.1f", p), Color: otherSliceColor,
+		})
+	}
+
+	var sb strings.Builder
+	sb.WriteString("conic-gradient(")
+	start := 0.0
+	for i, s := range slices {
+		end := start + s.Pct
+		if i == len(slices)-1 {
+			end = 100
+		}
+		if i > 0 {
+			sb.WriteString(", ")
+		}
+		fmt.Fprintf(&sb, "%s %.2f%% %.2f%%", s.Color, start, end)
+		start = end
+	}
+	sb.WriteString(")")
+	return slices, template.CSS(sb.String())
 }

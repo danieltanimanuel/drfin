@@ -1,28 +1,60 @@
 <div class="cat-breakdown">
-  <div class="date-filter">
-    <input type="date" id="date-from" value="{{.CurrentMonthStart}}">
-    <span>to</span>
-    <input type="date" id="date-to" value="{{.CurrentMonthEnd}}">
-    <button type="button" onclick="applyDateFilter()">Apply</button>
-  </div>
 
-  {{if .Items}}
+    {{if .Items}}
     <div class="cat-total">
       <span>Total expenses</span>
       <strong>Rp. {{formatNumber .Total}}</strong>
     </div>
+
+    {{if .Slices}}
+      <div class="cat-share">
+        <div class="cat-pie" style="background: {{.PieStyle}}" role="img" aria-label="Share of expenses by category"></div>
+        <ul class="cat-legend-list">
+          {{range .Slices}}
+            <li><span class="dot" style="background: {{.Color}}"></span><span class="cat-name">{{.Name}}</span><em>{{.PctLabel}}%</em></li>
+          {{end}}
+        </ul>
+      </div>
+    {{end}}
+
     <ul class="cat-list">
       {{range .Items}}
         <li class="cat-item">
           <div class="cat-item-top">
             <span class="cat-name">{{.Name}}</span>
-            <span class="cat-amt">Rp. {{formatNumber .Amount}} <em>{{.PctLabel}}%</em></span>
+            <span class="cat-amt">Rp. {{formatNumber .Amount}}</span>
           </div>
-          <div class="bar-track"><div class="bar-fill" style="width: {{.Bar}}%"></div></div>
+          {{if .HasBudget}}
+            <div class="bar-track"><div class="bar-fill {{if .BudgetOver}}bar-over{{else}}bar-budget{{end}}" style="width: {{.BudgetBar}}%"></div></div>
+            <div class="cat-sub">
+              <span{{if .BudgetOver}} class="is-over"{{end}}>
+                {{.BudgetPctLabel}}% of Rp. {{formatNumber .Budget}} budget
+                <button type="button" class="link-btn budget-btn"
+                        data-id="{{.ID}}" data-name="{{.Name}}" data-current="{{.BudgetPlain}}">edit</button>
+              </span>
+            </div>
+          {{end}}
         </li>
       {{end}}
     </ul>
   {{else}}
     <p class="muted">No expenses in this period.</p>
   {{end}}
+
+  {{if .Unused}}
+    <div class="cat-unused">
+      <span class="muted">Unused budgets:</span>
+      {{range .Unused}}
+        <button type="button" class="chip budget-btn"
+                data-id="{{.ID}}" data-name="{{.Name}}" data-current="{{.BudgetPlain}}">{{.Name}} Rp. {{formatNumber .Budget}}</button>
+      {{end}}
+    </div>
+  {{end}}
+
+  <div class="cat-budget-add">
+    <select class="budget-select">
+      {{range .Categories}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+    </select>
+    <button type="button" class="btn budget-btn budget-add">Set budget</button>
+  </div>
 </div>

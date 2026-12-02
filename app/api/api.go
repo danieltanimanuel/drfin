@@ -10,14 +10,15 @@ import (
 	"drfin/app/accountgroups"
 	"drfin/app/accounts"
 	"drfin/app/categories"
+	"drfin/app/categoryrules"
 	"drfin/app/dashboard"
 	"drfin/app/gmail"
 	"drfin/app/lastemail"
+	"drfin/app/owners"
 	"drfin/app/processedgmail"
 	"drfin/app/shared/renderer"
 	"drfin/app/transactions"
 	"drfin/app/transactiontypes"
-	"drfin/app/owners"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
@@ -101,7 +102,8 @@ func (apis *APIServer) Run() error {
 
 	// Initialize Gmail
 	ownersRepository := owners.NewRepository(apis.db)
-	gmailService := gmail.NewService(transactionsService, accountsService, lastEmailRepository, processedGmailRepository, ownersRepository)
+	categoryrulesRepository := categoryrules.NewRepository(apis.db)
+	gmailService := gmail.NewService(transactionsService, accountsService, lastEmailRepository, processedGmailRepository, ownersRepository, categoryrulesRepository)
 	gmailHandler := gmail.NewHandler(gmailService)
 
 	dashboardHandler := dashboard.NewHandler(accountsService, transactionsService, categoryService, transactiontypesService, ownersRepository, rend)

@@ -34,3 +34,15 @@ func (s *Service) UpdateCategory(id int, c Category) (Category, error) {
 func (s *Service) DeleteCategory(id int) error {
 	return s.repository.DeleteCategory(id)
 }
+
+func (s *Service) GetBudgets() ([]Budget, error) {
+	return s.repository.GetBudgets()
+}
+
+func (s *Service) SetBudget(categoryID int, amount string) error {
+	return s.repository.SetBudget(categoryID, amount)
+}
+
+func (s *Service) DeleteBudget(categoryID int) error {
+	return s.repository.DeleteBudget(categoryID)
+}

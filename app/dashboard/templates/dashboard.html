@@ -9,59 +9,65 @@
   <link rel="stylesheet" href="/static/dashboard.css" />
   <script src="https://unpkg.com/htmx.org@1.9.10"></script>
 </head>
-<body data-owner-id="{{.SelectedOwnerID}}">
+<body data-owner-id="{{if not .IsAll}}{{.SelectedOwnerID}}{{end}}" data-month="{{.SelectedMonth}}">
   <div class="app-shell">
     <aside class="sidebar" aria-label="Owners">
       <nav class="sidebar-nav">
         <span class="sidebar-label">Owners</span>
+        <a href="/dashboard" class="sidebar-link{{if .IsAll}} is-active{{end}}"{{if .IsAll}} aria-current="page"{{end}}>All</a>
         {{range .Owners}}
           <a href="/dashboard?owner={{.ID}}" class="sidebar-link{{if eq .ID $.SelectedOwnerID}} is-active{{end}}"{{if eq .ID $.SelectedOwnerID}} aria-current="page"{{end}}>{{.DisplayName}}</a>
         {{end}}
       </nav>
     </aside>
-    <div class="dash">
+     <div class="dash">
       <header class="dash-header">
         <div>
           <h1>drfin</h1>
-          <p class="muted">Personal finance overview · {{.SelectedName}}</p>
+          <div id="last-sync" class="last-sync" aria-live="polite"></div>
+          <p class="muted">{{.SelectedName}}</p>
         </div>
-        <nav class="quick-actions" aria-label="Quick actions">
-          <button type="button" id="add-account-btn" class="btn">+ Add Account</button>
-          <button type="button" id="new-transaction-btn" class="btn btn-primary">+ New Transaction</button>
-          <a href="#all-transactions" class="btn btn-ghost">View Transactions</a>
-        </nav>
+        <div class="month-picker" aria-label="Month">
+          <button type="button" id="month-prev" class="btn" aria-label="Previous month">‹</button>
+          <input type="month" id="month-input" value="{{.SelectedMonth}}" />
+          <button type="button" id="month-next" class="btn" aria-label="Next month">›</button>
+        </div>
+        <button type="button" id="sync-gmail-btn" class="btn">Sync Gmail</button>
+        <div id="sync-owner-data" hidden>
+          {{range .Owners}}<span data-id="{{.ID}}" data-name="{{.DisplayName}}"></span>{{end}}
+        </div>
+        {{if not .IsAll}}
+          <nav class="quick-actions" aria-label="Quick actions">
+            <button type="button" id="add-account-btn" class="btn">+ Add Account</button>
+            <button type="button" id="new-transaction-btn" class="btn btn-primary">+ New Transaction</button>
+          </nav>
+        {{end}}
       </header>
 
-      <section id="overview-grid" class="dash-section" aria-label="Financial overview"></section>
+      <section id="overview-grid" aria-label="Month summary"></section>
 
-      <section class="dash-section">
-        <h2>My Accounts</h2>
-        <div id="accounts-grid"></div>
-      </section>
+      <div class="dash-body">
+        <aside class="dash-accounts card" aria-label="Accounts">
+          <h2>Accounts</h2>
+          <div id="accounts-grid"></div>
+        </aside>
 
-      <div class="dash-two-col">
-        <section class="card">
-          <h2>Income vs Expenses</h2>
-          <div id="cashflow-grid"></div>
+        <section id="all-transactions" class="card dash-main">
+          <h2>Transactions</h2>
+          <div id="transactions-grid"></div>
         </section>
-        <section class="card">
-          <h2>Expense Breakdown</h2>
-          <div id="categories-grid"></div>
-        </section>
+
+        <aside class="dash-side">
+          <section class="card">
+            <h2>Expense Breakdown</h2>
+            <div id="categories-grid"></div>
+          </section>
+          <section class="card">
+            <h2>Income vs Expenses</h2>
+            <div id="cashflow-grid"></div>
+          </section>
+        </aside>
       </div>
-
-      <section class="card dash-section">
-        <div class="card-head">
-          <h2>Recent Transactions</h2>
-          <a href="#all-transactions">View all</a>
-        </div>
-        <div id="recent-grid"></div>
-      </section>
-
-      <section id="all-transactions" class="card dash-section">
-        <h2>All Transactions</h2>
-        <div id="transactions-grid"></div>
-      </section>
     </div>
     </div>
     <div id="modal-overlay" class="modal-overlay" style="display:none;">
@@ -71,10 +77,23 @@
     </div>
 
   <script>
-    const OWNER_ID = document.body.dataset.ownerId;
+        const OWNER_ID = document.body.dataset.ownerId;
+
+    let currentMonth = document.body.dataset.month;
+    let selectedDays = null; // null = server default (latest day)
+    let accountOwner = null; // All view: owner whose accounts are shown (null = server default)
 
     function withOwner(url) {
-      return url + (url.includes("?") ? "&" : "?") + "owner=" + encodeURIComponent(OWNER_ID);
+      let q = "month=" + encodeURIComponent(currentMonth);
+      if (OWNER_ID) {
+        q = "owner=" + encodeURIComponent(OWNER_ID) + "&" + q;
+      }
+      return url + (url.includes("?") ? "&" : "?") + q;
+    }
+
+    function accountsUrl() {
+      return "/dashboard/accounts"
+        + (accountOwner ? "?account_owner=" + encodeURIComponent(accountOwner) : "");
     }
 
     // datetime-local gives "YYYY-MM-DDTHH:mm" (local wall clock). Send it as typed, labelled UTC,
@@ -95,29 +114,92 @@
       }
     }
 
-    async function loadGrids() {
+    async function loadTransactions() {
+      const url = "/dashboard/transactions"
+        + (selectedDays ? "?days=" + encodeURIComponent(selectedDays.join(",")) : "");
+      await loadFragment(url, "transactions-grid");
+    }
+
+    // Everything that depends on the selected month.
+    async function loadMonthGrids() {
       await Promise.all([
         loadFragment("/dashboard/overview", "overview-grid"),
-        loadFragment("/dashboard/accounts", "accounts-grid"),
         loadFragment("/dashboard/cashflow", "cashflow-grid"),
         loadFragment("/dashboard/categories", "categories-grid"),
-        loadFragment("/dashboard/recent", "recent-grid"),
-        loadFragment("/dashboard/transactions", "transactions-grid")
+        loadTransactions()
+      ]);
+    }
+
+    async function loadGrids() {
+      await Promise.all([
+        loadFragment(accountsUrl(), "accounts-grid"),
+        loadMonthGrids()
       ]);
     }
 
     loadGrids();
 
+    function setMonth(m) {
+      if (!m) return;
+      currentMonth = m;
+      selectedDays = null;
+      document.getElementById("month-input").value = m;
+      const u = new URL(location.href);
+      u.searchParams.set("month", m);
+      history.replaceState(null, "", u.href);
+      loadMonthGrids();
+    }
+
+    function shiftMonth(step) {
+      const [y, mo] = currentMonth.split("-").map(Number);
+      const d = new Date(Date.UTC(y, mo - 1 + step, 1));
+      setMonth(d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0"));
+    }
+
+    document.getElementById("month-prev").addEventListener("click", () => shiftMonth(-1));
+    document.getElementById("month-next").addEventListener("click", () => shiftMonth(1));
+    document.getElementById("month-input").addEventListener("change", (e) => setMonth(e.target.value));
+
+    // Day pager: click = single day, Ctrl/Shift-click = add/remove, plus presets and prev/next.
+    document.addEventListener("click", function (e) {
+      const btn = e.target.closest("#transactions-grid [data-day]");
+      if (!btn) return;
+
+      const day = btn.dataset.day;
+      const chips = Array.from(document.querySelectorAll("#transactions-grid .day-chip"));
+      const keys = chips.map(c => c.dataset.day);
+
+      if (day === "all") {
+        selectedDays = keys;
+      } else if (day === "latest3") {
+        selectedDays = keys.slice(0, 3);
+      } else if (e.ctrlKey || e.metaKey || e.shiftKey) {
+        const set = new Set(chips.filter(c => c.classList.contains("is-selected")).map(c => c.dataset.day));
+        if (set.has(day) && set.size > 1) set.delete(day); else set.add(day);
+        selectedDays = Array.from(set);
+      } else {
+        selectedDays = [day];
+      }
+      loadTransactions();
+    });
+
+    document.addEventListener("click", function (e) {
+      const btn = e.target.closest("#accounts-grid [data-account-owner]");
+      if (!btn) return;
+      accountOwner = btn.dataset.accountOwner;
+      loadFragment(accountsUrl(), "accounts-grid");
+    });
+
     document
     .getElementById("new-transaction-btn")
-    .addEventListener("click", function () {
+    ?.addEventListener("click", function () {
       console.log("clicked");
       openCreateModal();
     });
 
     document
     .getElementById("add-account-btn")
-    .addEventListener("click", function () {
+    ?.addEventListener("click", function () {
       openAccountModal();
     });
 
@@ -130,7 +212,7 @@
     async function openCreateModal() {
 
       const response = await fetch(
-        "/dashboard/transactions/new"
+        withOwner("/dashboard/transactions/new")
       );
 
       const html = await response.text();
@@ -286,17 +368,6 @@
         await reloadDashboardSections();
       }
     });
-
-    async function applyDateFilter() {
-      const from = document.getElementById("date-from").value;
-      const to   = document.getElementById("date-to").value;
-
-      const html = await (await fetch(
-        `/dashboard/categories?from=${from}&to=${to}`
-      )).text();
-
-      document.getElementById("categories-grid").innerHTML = html;
-    }
 
     // Cancel (soft delete): server reverses the balances and marks the row Cancelled.
     document.addEventListener("click", async function (e) {
@@ -518,6 +589,253 @@
         alert("Could not split: " + err.message);
       }
     });
+
+    // Category budgets (monthly, shared by all owners)
+    document.addEventListener("click", async function (e) {
+      const btn = e.target.closest(".budget-btn");
+      if (!btn) {
+        return;
+      }
+
+      let id = btn.dataset.id;
+      let name = btn.dataset.name;
+      if (btn.classList.contains("budget-add")) {
+        const sel = btn.parentElement.querySelector(".budget-select");
+        id = sel.value;
+        name = sel.options[sel.selectedIndex].text;
+      }
+
+      const value = prompt(
+        'Monthly budget for "' + name + '" (empty or 0 removes it):',
+        btn.dataset.current || ""
+      );
+      if (value === null) {
+        return;
+      }
+
+      try {
+        const res = await fetch("/dashboard/categories/" + id + "/budget", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ amount: value })
+        });
+        if (!res.ok) {
+          throw new Error((await res.text()).trim() || res.statusText);
+        }
+        location.reload();
+      } catch (err) {
+        alert("Could not save budget: " + err.message);
+      }
+    });
+    
+        // =====================================================
+    // Gmail sync: last successful email, owner picker, progress popup
+    // =====================================================
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function fmtWIB(value) {
+      const d = new Date(value);
+      if (isNaN(d)) return "";
+      return d.toLocaleString("en-GB", {
+        timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric",
+        hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
+      }) + " WIB";
+    }
+
+    const syncOwnerList = Array.from(document.querySelectorAll("#sync-owner-data [data-id]"))
+      .map(el => ({ id: parseInt(el.dataset.id, 10), name: el.dataset.name }));
+    const syncState = { ids: [], rows: [], results: {}, index: 0, running: false, httpError: "" };
+
+    async function loadLastSync() {
+      const el = document.getElementById("last-sync");
+      try {
+        const res = await fetch("/scan-email/last" + (OWNER_ID ? "?owner=" + encodeURIComponent(OWNER_ID) : ""));
+        if (!res.ok) throw new Error();
+        const rows = await res.json();
+        el.innerHTML = rows.map(r => {
+          const who = OWNER_ID ? "" : "<strong>" + esc(r.name) + ":</strong> ";
+          if (!r.found) return '<div>' + who + 'No email processed yet</div>';
+          return '<div>' + who + 'Last email read ' + esc(fmtWIB(r.internal_date))
+            + ' · Gmail ID <code>' + esc(r.gmail_id) + '</code>'
+            + ' · processed ' + esc(fmtWIB(r.processed_at)) + '</div>';
+        }).join("");
+      } catch (_) {
+        el.textContent = "";
+      }
+    }
+
+    function openSyncPicker() {
+      if (syncState.running) return;
+      const preselected = OWNER_ID ? [parseInt(OWNER_ID, 10)] : syncOwnerList.map(o => o.id);
+      document.getElementById("modal-content").innerHTML =
+        '<div class="sync-box"><h2>Sync Gmail</h2>'
+        + '<label class="sync-opt"><input type="checkbox" id="sync-all"> <strong>All owners</strong></label>'
+        + syncOwnerList.map(o => '<label class="sync-opt"><input type="checkbox" class="sync-owner" value="' + o.id + '"'
+          + (preselected.includes(o.id) ? " checked" : "") + "> " + esc(o.name) + "</label>").join("")
+        + '<div class="sync-actions"><button type="button" class="btn" id="sync-cancel">Cancel</button>'
+        + '<button type="button" class="btn btn-primary" id="sync-start">Start sync</button></div></div>';
+      syncPickerChanged();
+      document.getElementById("modal-overlay").style.display = "flex";
+    }
+
+    function syncPickerChanged() {
+      const boxes = Array.from(document.querySelectorAll(".sync-owner"));
+      const all = document.getElementById("sync-all");
+      const start = document.getElementById("sync-start");
+      if (!all || !start) return;
+      all.checked = boxes.length > 0 && boxes.every(b => b.checked);
+      start.disabled = !boxes.some(b => b.checked);
+    }
+
+    document.addEventListener("change", function (e) {
+      if (e.target.id === "sync-all") {
+        document.querySelectorAll(".sync-owner").forEach(b => { b.checked = e.target.checked; });
+        syncPickerChanged();
+      } else if (e.target.classList.contains("sync-owner")) {
+        syncPickerChanged();
+      }
+    });
+
+    const ownersQuery = ids => ids.map(id => "owner=" + id).join("&");
+
+    async function fetchSyncRows() {
+      try {
+        const res = await fetch("/scan-email/status?" + ownersQuery(syncState.ids));
+        if (res.ok) syncState.rows = await res.json();
+      } catch (_) {}
+    }
+
+    async function pollSyncStatus() {
+      while (syncState.running) {
+        await new Promise(r => setTimeout(r, 1000));
+        if (!syncState.running) break;
+        await fetchSyncRows();
+        renderSyncProgress();
+      }
+    }
+
+    async function startSync() {
+      const ids = Array.from(document.querySelectorAll(".sync-owner:checked")).map(c => parseInt(c.value, 10));
+      if (!ids.length) return;
+      Object.assign(syncState, { ids, rows: [], results: {}, index: 0, running: true, httpError: "" });
+      renderSyncProgress();
+      pollSyncStatus();
+
+      try {
+        const res = await fetch("/scan-email?" + ownersQuery(ids), { method: "POST" });
+        const text = await res.text();
+        try {
+          JSON.parse(text).forEach(r => { syncState.results[r.owner_id] = r; });
+        } catch (_) {
+          if (!res.ok) syncState.httpError = text.trim() || res.statusText;
+        }
+      } catch (err) {
+        syncState.httpError = "Request failed: " + err.message;
+      }
+
+      syncState.running = false;
+      await fetchSyncRows();
+      const firstBad = ids.findIndex(id => syncErrorText(id));
+      if (firstBad >= 0) syncState.index = firstBad;
+      renderSyncProgress();
+      loadLastSync();
+    }
+
+    function syncRowFor(id) {
+      const name = (syncOwnerList.find(o => o.id === id) || {}).name || ("Owner " + id);
+      return syncState.rows.find(r => r.owner_id === id)
+        || { owner_id: id, name, phase: "queued", total: 0, fetched: 0, checked: 0, imported: 0, skipped: 0, failed: 0 };
+    }
+
+    function syncErrorText(id) {
+      const p = syncRowFor(id);
+      const r = syncState.results[id];
+      return p.error || (r && !r.ok ? r.error : "") || "";
+    }
+
+    function shiftSyncOwner(step) {
+      const n = syncState.ids.length;
+      syncState.index = (syncState.index + step + n) % n;
+      renderSyncProgress();
+    }
+
+    function renderSyncProgress() {
+      const ids = syncState.ids;
+      const id = ids[syncState.index];
+      const p = syncRowFor(id);
+      const errText = syncErrorText(id);
+      const anyError = !!syncState.httpError || ids.some(i => syncErrorText(i));
+
+      const labels = {
+        queued: "Waiting", listing: "Searching Gmail…", fetching: "Reading emails from Gmail…",
+        processing: "Processing emails…", done: "Done", failed: "Stopped with an error"
+      };
+      let pct = 0;
+      if (p.phase === "done") pct = 100;
+      else if (p.total > 0) pct = Math.round(((p.fetched + p.checked) / (2 * p.total)) * 100);
+
+      const title = syncState.running ? "Syncing Gmail…" : (anyError ? "Sync finished with errors" : "Sync finished");
+
+      let html = '<div class="sync-box"><h2>' + esc(title) + '</h2>';
+      if (syncState.httpError) html += '<div class="sync-error">' + esc(syncState.httpError) + '</div>';
+
+      html += '<div class="sync-switch">'
+        + (ids.length > 1 ? '<button type="button" class="btn" id="sync-prev" aria-label="Previous owner">‹</button>' : '')
+        + '<div class="sync-switch-name">' + esc(p.name) + (ids.length > 1 ? ' (' + (syncState.index + 1) + '/' + ids.length + ')' : '') + '</div>'
+        + (ids.length > 1 ? '<button type="button" class="btn" id="sync-next" aria-label="Next owner">›</button>' : '')
+        + '</div>';
+
+      html += '<div class="sync-phase">' + esc(labels[p.phase] || p.phase) + '</div>'
+        + '<div class="sync-bar"><div class="sync-bar-fill' + (p.phase === "failed" ? ' is-failed' : '') + '" style="width:' + pct + '%"></div></div>'
+        + '<div class="sync-counts">'
+        + '<div>Read from Gmail: ' + p.fetched + ' / ' + p.total + '</div>'
+        + '<div>Processed: ' + p.checked + ' / ' + p.total + '</div>'
+        + '<div>Imported ' + p.imported + ' · Skipped ' + p.skipped + ' (already imported, older, or unsupported) · Failed ' + p.failed + '</div>'
+        + '</div>';
+
+      if (p.failure && p.failure.gmail_id) {
+        const f = p.failure;
+        const search = f.rfc822_message_id ? "rfc822msgid:" + f.rfc822_message_id : "";
+        html += '<div class="sync-error">'
+          + '<div><strong>Error on Gmail ID</strong> <code>' + esc(f.gmail_id) + '</code> '
+          + '<a href="https://mail.google.com/mail/u/0/#all/' + encodeURIComponent(f.gmail_id) + '" target="_blank" rel="noopener">Open in Gmail</a></div>'
+          + (f.subject ? '<div>Subject: ' + esc(f.subject) + '</div>' : '')
+          + (f.internal_date ? '<div>Received: ' + esc(fmtWIB(f.internal_date)) + '</div>' : '')
+          + (search ? '<div>Search in Gmail: <code>' + esc(search) + '</code> '
+            + '<button type="button" class="btn sync-copy" data-text="' + esc(search) + '">Copy</button></div>' : '')
+          + '<div>Error: ' + esc(f.error) + '</div>'
+          + '<div class="muted">Sync for this owner stopped at this email. Later emails are not processed until it is fixed.</div>'
+          + '</div>';
+      } else if (errText) {
+        html += '<div class="sync-error">' + esc(errText) + '</div>';
+      }
+
+      if (!syncState.running) {
+        html += '<div class="sync-actions"><button type="button" class="btn btn-primary" id="sync-close">Close</button></div>';
+      }
+      html += '</div>';
+      document.getElementById("modal-content").innerHTML = html;
+    }
+
+    document.addEventListener("click", function (e) {
+      const t = e.target;
+      if (t.id === "sync-gmail-btn") openSyncPicker();
+      else if (t.id === "sync-cancel") closeModal();
+      else if (t.id === "sync-start") startSync();
+      else if (t.id === "sync-prev") shiftSyncOwner(-1);
+      else if (t.id === "sync-next") shiftSyncOwner(1);
+      else if (t.id === "sync-close") {
+        const imported = syncState.rows.some(r => r.imported > 0);
+        closeModal();
+        if (imported) reloadDashboardSections();
+      } else if (t.classList.contains("sync-copy")) {
+        navigator.clipboard.writeText(t.dataset.text).then(() => { t.textContent = "Copied"; });
+      }
+    });
+
+    loadLastSync();
   </script>
 </body>
 </html>

@@ -165,6 +165,11 @@ func parseBLUXML(htmlContent string, holderName string) ([]GmailDetailTransactio
 					Key:   "Nominal Tagihan",
 					Value: strings.TrimSpace(s.ParentsFilteredUntil("div", "html").Next().Text()),
 				})
+			case text == "MPAN":
+				detailTransactions = append(detailTransactions, GmailDetailTransaction{
+					Key:   "MPAN",
+					Value: strings.TrimSpace(s.ParentsFilteredUntil("div", "html").Next().Text()),
+				})
 			case text == holderName:
 				// Step 1: Get the parent <td>
 				td := s.ParentsFiltered("td")
