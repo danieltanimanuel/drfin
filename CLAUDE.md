@@ -1,7 +1,21 @@
-# drfin — Claude Code Instructions
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## Project
 drfin is a personal finance tracker built with Go. It tracks accounts and transactions and imports supported bank notifications from Gmail.
+
+## Commands
+- Run: `go run .` (serves `localhost:8080`; PostgreSQL DSN is hard-coded in `app/db/db.go`; schema from `resources/SQL/` in order `initial_table.sql`, `initial_table_config.sql`, `populate_table.sql`).
+- Authorize an owner's Gmail: `go run . -authorize-owner <id>` (writes `tokens/<id>.json`). Sync: `POST /scan-email[?owner=<id>]`.
+- Single package / single test: `go test ./app/gmail/ -v`, `go test ./app/accounts/ -run TestNormalizeAmount -v`.
+- Full checks: `gofmt -w <changed-go-files>`, `go test ./...`, `go vet ./...`. No DB test setup exists; SQL paths are untested.
+
+## Architecture
+- Single Go monolith. Each `app/<area>` package follows handler → service → repository (SQL lives only in repositories). All wiring and routes are in `app/api/api.go`.
+- UI is server-rendered Go templates (`app/dashboard/templates`). Grid fragments are loaded via `innerHTML`, so all JavaScript lives in `dashboard.html` with document-level event delegation.
+- Gmail import (`app/gmail`): query by subject + `last_email` checkpoint → skip messages in `processedgmail` → `extractor.go`/`parse.go` → bank handlers (`bca.go`, `blu.go`, `credit_card_bca.go`) → transaction service persists and updates balances → record result and advance checkpoint. Per owner.
+- `transactions` imports `accounts` (never the reverse); that is why the adjust-balance route is registered by the `transactions` handler.
 
 ## Working Rules
 - Read this file first. Inspect only documentation and source files relevant to the task.
@@ -37,6 +51,7 @@ Read these only when relevant to the task:
 - `docs/FEATURES.md` — implemented features and what is not implemented.
 - `docs/RISKS.md` — known correctness/reliability risks (read when touching Gmail sync, parsers, or balance logic).
 - `docs/DATABASE.md` — PostgreSQL schema.
+- `docs/DASHBOARD.md` — dashboard fragments, routes, and calculation rules.
 - `docs/DEVELOPMENT.md` — setup, commands, and safety notes.
 - `docs/GMAIL_SETUP.md` — Gmail OAuth credential setup (only for auth/credential problems).
 - `docs/MULTI_OWNER.md` — owner model, owner-scoped tables, per-owner Gmail sync and tokens, dashboard owner selection. Read when touching accounts, transactions, Gmail sync, or dashboard queries.
