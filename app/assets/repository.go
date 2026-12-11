@@ -28,7 +28,8 @@ func (r *Repository) List(ctx context.Context, ownerID *int) ([]Summary, error) 
 			COALESCE(to_char(a.maturity_date, 'YYYY-MM-DD'), ''),
 			COALESCE(a.maturity_date <= CURRENT_DATE, FALSE),
 			COALESCE((SUM(e.proceeds + e.amount) FILTER (WHERE e.kind = 'Sell'))::text, ''),
-			COALESCE(SUM(e.amount), 0) = 0 AND COUNT(*) FILTER (WHERE e.kind = 'Sell') > 0
+			COALESCE(SUM(e.amount), 0) = 0 AND COUNT(*) FILTER (WHERE e.kind = 'Sell') > 0,
+			COALESCE(a.goal_id, 0)
 		FROM assets a
 		LEFT JOIN asset_entries e ON e.asset_id = a.id
 		WHERE ($1::int IS NULL OR a.owner_id = $1)
@@ -43,7 +44,7 @@ func (r *Repository) List(ctx context.Context, ownerID *int) ([]Summary, error) 
 	for rows.Next() {
 		var s Summary
 		if err := rows.Scan(&s.ID, &s.OwnerID, &s.Name, &s.Type, &s.Cost, &s.Quantity, &s.CurrentValue, &s.Gain,
-			&s.MaturityDate, &s.Matured, &s.Realized, &s.Closed); err != nil {
+			&s.MaturityDate, &s.Matured, &s.Realized, &s.Closed, &s.GoalID); err != nil {
 			return nil, fmt.Errorf("could not scan asset: %w", err)
 		}
 		list = append(list, s)
@@ -83,11 +84,17 @@ func (r *Repository) ListEntries(ctx context.Context, assetID int) ([]Entry, err
 
 // SetValue stores the user's current value; nil clears it.
 func (r *Repository) SetValue(ctx context.Context, id int, value *string) error {
+	// One statement, so the history cannot disagree with the asset.
 	res, err := r.db.ExecContext(ctx, `
-		UPDATE assets
-		SET current_value = $2::numeric,
-		    valued_at = CASE WHEN $2::numeric IS NULL THEN NULL ELSE NOW() END
-		WHERE id = $1`, id, value)
+		WITH updated AS (
+			UPDATE assets
+			SET current_value = $2::numeric,
+			    valued_at = CASE WHEN $2::numeric IS NULL THEN NULL ELSE NOW() END
+			WHERE id = $1
+			RETURNING id, current_value
+		)
+		INSERT INTO asset_values (asset_id, value)
+		SELECT id, current_value FROM updated`, id, value)
 	if err != nil {
 		return fmt.Errorf("could not update asset value: %w", err)
 	}
@@ -118,7 +125,7 @@ func (r *Repository) SetMaturity(ctx context.Context, id int, date *string) erro
 }
 
 // Create inserts a new asset with its Opening entry in one SQL transaction.
-func (r *Repository) Create(ctx context.Context, ownerID int, name, assetType, cost string, quantity, value, maturity *string) (int, error) {
+func (r *Repository) Create(ctx context.Context, ownerID int, name, assetType, cost string, quantity, value, maturity *string, goalID *int) (int, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("failed to start transaction: %w", err)
@@ -127,15 +134,21 @@ func (r *Repository) Create(ctx context.Context, ownerID int, name, assetType, c
 
 	var id int
 	err = tx.QueryRowContext(ctx, `
-		INSERT INTO assets (owner_id, name, asset_type, current_value, valued_at, maturity_date)
-		VALUES ($1, $2, $3, $4::numeric, CASE WHEN $4::numeric IS NULL THEN NULL ELSE NOW() END, $5::date)
-		RETURNING id`, ownerID, name, assetType, value, maturity).Scan(&id)
+		INSERT INTO assets (owner_id, name, asset_type, current_value, valued_at, maturity_date, goal_id)
+		VALUES ($1, $2, $3, $4::numeric, CASE WHEN $4::numeric IS NULL THEN NULL ELSE NOW() END, $5::date, $6)
+		RETURNING id`, ownerID, name, assetType, value, maturity, goalID).Scan(&id)
 	if err != nil {
 		var pqErr *pq.Error
 		if errors.As(err, &pqErr) && pqErr.Code == "23505" { // unique_violation
 			return 0, ErrAssetExists
 		}
-		return 0, fmt.Errorf("could not create asset: %w", err)
+		return 0, goalWriteError(err) // an unknown goal or owner
+	}
+	if value != nil {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO asset_values (asset_id, value) VALUES ($1, $2::numeric)`, id, *value); err != nil {
+			return 0, fmt.Errorf("could not record asset value: %w", err)
+		}
 	}
 	if _, err := r.AddEntryTx(ctx, tx, id, nil, KindOpening, cost, quantity); err != nil {
 		return 0, err
@@ -227,6 +240,10 @@ func (r *Repository) AddSellTx(ctx context.Context, tx *sql.Tx, assetID, transac
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE assets SET current_value = NULL, valued_at = NULL WHERE id = $1`, assetID); err != nil {
 		return 0, fmt.Errorf("could not clear asset value: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO asset_values (asset_id, value) VALUES ($1, NULL)`, assetID); err != nil {
+		return 0, fmt.Errorf("could not record cleared value: %w", err)
 	}
 	return id, nil
 }

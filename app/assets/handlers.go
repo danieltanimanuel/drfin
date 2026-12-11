@@ -23,6 +23,7 @@ func NewHandler(service *Service) *Handler {
 }
 
 func (h *Handler) RegisterHandler(r *mux.Router) {
+	h.registerGoals(r)
 	r.HandleFunc("/assets", h.List).Methods("GET")
 	r.HandleFunc("/assets", h.Create).Methods("POST")
 	r.HandleFunc("/assets/{id}/entries", h.Entries).Methods("GET")
@@ -66,7 +67,7 @@ func writeError(w http.ResponseWriter, err error) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, ErrAssetNotFound):
 		http.Error(w, "asset not found", http.StatusNotFound)
-	case errors.Is(err, ErrAssetExists):
+	case errors.Is(err, ErrAssetExists), errors.Is(err, ErrGoalExists):
 		http.Error(w, err.Error(), http.StatusConflict)
 	default:
 		log.Printf("Assets error: %v", err)

@@ -72,4 +72,5 @@ type ShellView struct {
 	SelectedOwnerID int // only meaningful when IsAll is false
 	SelectedName    string
 	SelectedMonth   string // YYYY-MM
+	IsAssets        bool   // ?view=assets
 }

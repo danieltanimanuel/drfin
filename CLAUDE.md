@@ -7,7 +7,7 @@ drfin is a personal finance tracker built with Go. It tracks accounts and transa
 
 ## Commands
 - After changing Go code or templates, do not run `go build`. Restart the app with `.\restart.ps1` (PowerShell): it replaces the previous `drfin-server` cmd window with a new one running `go run .`, and reports whether port 8080 came up.
-- Run: `go run .` (serves `localhost:8080`; PostgreSQL DSN is hard-coded in `app/db/db.go`; schema from `resources/SQL/` in order `initial_table.sql`, `initial_table_config.sql`, `populate_table.sql`; then `category_rule_runs.sql` for the rule run history and `assets.sql`, `assets_phase2.sql` for assets).
+- Run: `go run .` (serves `localhost:8080`; PostgreSQL DSN is hard-coded in `app/db/db.go`; schema from `resources/SQL/` in order `initial_table.sql`, `initial_table_config.sql`, `populate_table.sql`; then `category_rule_runs.sql` for the rule run history and `assets.sql`, `assets_phase2.sql`, `assets_phase3.sql` for assets).
 - Authorize an owner's Gmail: `go run . -authorize-owner <id>` (writes `tokens/<id>.json`). Sync: `POST /scan-email[?owner=<id>]`.
 - Single package / single test: `go test ./app/gmail/ -v`, `go test ./app/accounts/ -run TestNormalizeAmount -v`.
 - Full checks: `gofmt -w <changed-go-files>`, `go test ./...`, `go vet ./...`. No DB test setup exists; SQL paths are untested.

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Dashboard · {{.SelectedName}}</title>
+  <title>{{if .IsAssets}}Assets{{else}}Dashboard{{end}} · {{.SelectedName}}</title>
   <link rel="stylesheet" href="/static/style.css" />
   <link rel="stylesheet" href="/static/transaction-grid.css" />
   <link rel="stylesheet" href="/static/dashboard.css" />
@@ -18,14 +18,19 @@
   </style>
   <script src="https://unpkg.com/htmx.org@1.9.10"></script>
 </head>
-<body data-owner-id="{{if not .IsAll}}{{.SelectedOwnerID}}{{end}}" data-month="{{.SelectedMonth}}">
+<body data-owner-id="{{if not .IsAll}}{{.SelectedOwnerID}}{{end}}" data-month="{{.SelectedMonth}}" data-view="{{if .IsAssets}}assets{{end}}">
   <div class="app-shell">
-    <aside class="sidebar" aria-label="Owners">
+    <aside class="sidebar" aria-label="Menu and owners">
+      <nav class="sidebar-nav sidebar-menu" aria-label="Menu">
+        <span class="sidebar-label">Menu</span>
+        <a href="/dashboard{{if not .IsAll}}?owner={{.SelectedOwnerID}}{{end}}" class="sidebar-link{{if not .IsAssets}} is-active{{end}}">Dashboard</a>
+        <a href="/dashboard?view=assets{{if not .IsAll}}&owner={{.SelectedOwnerID}}{{end}}" class="sidebar-link{{if .IsAssets}} is-active{{end}}">Assets</a>
+      </nav>
       <nav class="sidebar-nav">
         <span class="sidebar-label">Owners</span>
-        <a href="/dashboard" class="sidebar-link{{if .IsAll}} is-active{{end}}"{{if .IsAll}} aria-current="page"{{end}}>All</a>
+        <a href="/dashboard{{if .IsAssets}}?view=assets{{end}}" class="sidebar-link{{if .IsAll}} is-active{{end}}"{{if .IsAll}} aria-current="page"{{end}}>All</a>
         {{range .Owners}}
-          <a href="/dashboard?owner={{.ID}}" class="sidebar-link{{if eq .ID $.SelectedOwnerID}} is-active{{end}}"{{if eq .ID $.SelectedOwnerID}} aria-current="page"{{end}}>{{.DisplayName}}</a>
+          <a href="/dashboard?owner={{.ID}}{{if $.IsAssets}}&view=assets{{end}}" class="sidebar-link{{if eq .ID $.SelectedOwnerID}} is-active{{end}}"{{if eq .ID $.SelectedOwnerID}} aria-current="page"{{end}}>{{.DisplayName}}</a>
         {{end}}
       </nav>
       <nav class="sidebar-nav sidebar-config" aria-label="Config">
@@ -41,17 +46,17 @@
           <div id="last-sync" class="last-sync" aria-live="polite"></div>
           <p class="muted">{{.SelectedName}}</p>
         </div>
-        <div class="month-picker" aria-label="Month">
+        <div class="month-picker" aria-label="Month"{{if .IsAssets}} hidden{{end}}>
           <button type="button" id="month-prev" class="btn" aria-label="Previous month">‹</button>
           <input type="month" id="month-input" value="{{.SelectedMonth}}" />
           <button type="button" id="month-next" class="btn" aria-label="Next month">›</button>
         </div>
-        <button type="button" id="sync-gmail-btn" class="btn">Sync Gmail</button>
-        <button type="button" id="categorize-btn" class="btn">Categorize</button>
+        <button type="button" id="sync-gmail-btn" class="btn"{{if .IsAssets}} hidden{{end}}>Sync Gmail</button>
+        <button type="button" id="categorize-btn" class="btn"{{if .IsAssets}} hidden{{end}}>Categorize</button>
         <div id="sync-owner-data" hidden>
           {{range .Owners}}<span data-id="{{.ID}}" data-name="{{.DisplayName}}"></span>{{end}}
         </div>
-        {{if not .IsAll}}
+        {{if and (not .IsAll) (not .IsAssets)}}
           <nav class="quick-actions" aria-label="Quick actions">
             <button type="button" id="add-account-btn" class="btn">+ Add Account</button>
             <button type="button" id="new-transaction-btn" class="btn btn-primary">+ New Transaction</button>
@@ -59,6 +64,50 @@
         {{end}}
       </header>
 
+      {{if .IsAssets}}
+      <section id="asset-kpis" class="kpi-strip" aria-label="Asset totals"></section>
+
+      <section class="card">
+        <h2>Goals</h2>
+        <div id="goals-grid" class="goal-grid"></div>
+        <form id="goal-form" class="inline-form">
+          <label>New goal<input type="text" name="name" maxlength="100" required autocomplete="off"></label>
+          <button type="submit" class="btn">Add goal</button>
+        </form>
+      </section>
+
+      <div class="asset-charts">
+        <section class="card">
+          <h2>Trend, last 12 months</h2>
+          <div id="asset-trend"></div>
+        </section>
+        <section class="card">
+          <h2>By type</h2>
+          <div id="asset-types"></div>
+        </section>
+      </div>
+
+      <section class="card">
+        <h2>Assets owned</h2>
+        {{if not .IsAll}}
+        <details class="asset-add">
+          <summary class="btn">+ Add asset</summary>
+          <form id="asset-form" class="inline-form">
+            <label>Name<input type="text" name="name" maxlength="255" required autocomplete="off"></label>
+            <label>Type<select name="type"></select></label>
+            <label>Cost<input type="text" name="cost" inputmode="decimal" required autocomplete="off"></label>
+            <label>Units (optional)<input type="text" name="quantity" inputmode="decimal" autocomplete="off"></label>
+            <label>Current value (optional)<input type="text" name="current_value" inputmode="decimal" autocomplete="off"></label>
+            <label>Maturity (optional)<input type="date" name="maturity_date"></label>
+            <label>Goal<select name="goal_id"></select></label>
+            <button type="submit" class="btn btn-primary">Add</button>
+          </form>
+          <p class="muted">For an asset you already own: no transaction and no balance change.</p>
+        </details>
+        {{end}}
+        <div id="assets-grid"></div>
+      </section>
+      {{else}}
       <section id="overview-grid" aria-label="Month summary"></section>
 
       <div class="dash-body">
@@ -67,9 +116,6 @@
           <div id="accounts-grid"></div>
           <h2 class="receivables-title">Receivables</h2>
           <div id="receivables-grid"></div>
-          <h2 class="receivables-title">Assets</h2>
-          <div id="assets-grid"></div>
-          {{if not .IsAll}}<button type="button" class="btn" id="add-asset-btn">+ Add asset</button>{{end}}
         </aside>
 
         <section id="all-transactions" class="card dash-main">
@@ -88,6 +134,7 @@
           </section>
         </aside>
       </div>
+      {{end}}
     </div>
     </div>
     <div id="modal-overlay" class="modal-overlay" style="display:none;">
@@ -98,6 +145,7 @@
 
   <script>
         const OWNER_ID = document.body.dataset.ownerId;
+    const IS_ASSETS = document.body.dataset.view === "assets";
 
     let currentMonth = document.body.dataset.month;
     let selectedDays = null; // null = server default (latest day)
@@ -161,7 +209,7 @@
       ]);
     }
 
-    loadGrids();
+    if (!IS_ASSETS) loadGrids();
 
     function setMonth(m) {
       if (!m) return;
@@ -1265,7 +1313,6 @@
     // Assets: bonds, funds, deposits, stock, gold
     // =====================================================
     const ASSET_TYPES = ["Bond", "Mutual Fund", "Deposit", "Stock", "Gold", "Other"];
-    const assetsUrl = "/assets" + (OWNER_ID ? "?owner=" + encodeURIComponent(OWNER_ID) : "");
     const fieldValue = id => document.getElementById(id).value;
 
     function assetTypeSelect(id) {
@@ -1277,45 +1324,263 @@
       document.getElementById("modal-overlay").style.display = "flex";
     }
 
-    async function loadAssets() {
-      const el = document.getElementById("assets-grid");
+    // Assets page (?view=assets): totals, goals, trend and the holdings, all edited inline.
+    const ownerQueryString = OWNER_ID ? "?owner=" + encodeURIComponent(OWNER_ID) : "";
+    let goalState = { goals: [], accounts: [] };
+
+    async function getJSON(url) {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error((await res.text()).trim() || res.statusText);
+      return res.json();
+    }
+
+    async function sendJSON(method, url, body) {
+      const res = await fetch(url, {
+        method: method,
+        headers: { "Content-Type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined
+      });
+      if (!res.ok) throw new Error((await res.text()).trim() || res.statusText);
+    }
+
+    function option(value, label, selected) {
+      return '<option value="' + esc(value) + '"' + (selected ? " selected" : "") + ">" + esc(label) + "</option>";
+    }
+
+    function goalOptions(selected) {
+      return option(0, "No goal", !selected) + goalState.goals.map(g => option(g.id, g.name, g.id === selected)).join("");
+    }
+
+    function ownerSuffix(id) {
+      return OWNER_ID ? "" : ' <span class="muted">(' + esc(ownerNames[id] || id) + ")</span>";
+    }
+
+    // BigInt cents -> "-12.34"
+    function centsToString(cents) {
+      const abs = String(cents < 0n ? -cents : cents).padStart(3, "0");
+      return (cents < 0n ? "-" : "") + abs.slice(0, -2) + "." + abs.slice(-2);
+    }
+
+    // Re-rendering must not close the sections the user opened.
+    function renderKeepingOpen(el, html) {
+      const open = Array.from(el.querySelectorAll("details[open][data-key]")).map(d => d.dataset.key);
+      el.innerHTML = html;
+      open.forEach(key => {
+        const d = el.querySelector('details[data-key="' + key + '"]');
+        if (d) d.open = true;
+      });
+    }
+
+    function initAssetsPage() {
+      const type = document.querySelector("#asset-form select[name=type]");
+      if (type) type.innerHTML = ASSET_TYPES.map(t => option(t, t)).join("");
+      loadAssetsPage();
+    }
+
+    async function loadAssetsPage() {
       try {
-        const res = await fetch(assetsUrl);
-        if (!res.ok) throw new Error(res.statusText);
-        const data = await res.json();
-        if (data.items.length === 0) {
-          el.innerHTML = '<p class="muted">No assets yet.</p>';
-          return;
-        }
-        const nameCell = a => '<span class="receivable-name"><a href="#" class="asset-entries-btn" data-id="' + a.id + '" data-name="' + esc(a.name) + '">' + esc(a.name) + "</a>"
-          + (OWNER_ID ? "" : ' <span class="muted">(' + esc(ownerNames[a.owner_id] || a.owner_id) + ")</span>") + "</span>";
-        const realized = a => a.realized ? " · Realized " + fmtMoney(a.realized) : "";
-        const open = data.items.filter(a => !a.closed);
-        const closed = data.items.filter(a => a.closed);
-        el.innerHTML = '<p class="muted">Value ' + fmtMoney(data.total_value) + " · Cost " + fmtMoney(data.total_cost) + "</p>"
-          + '<ul class="receivable-list">'
-          + open.map(a => '<li class="receivable-item">'
-            + nameCell(a)
-            + "<strong>" + fmtMoney(a.current_value || a.cost) + "</strong>"
-            + '<span class="receivable-meta muted">' + esc(a.type) + (a.quantity ? " · Qty " + esc(a.quantity) : "")
-            + " · Cost " + fmtMoney(a.cost)
-            + (a.gain ? " · Gain " + fmtMoney(a.gain) : " · no value set")
-            + realized(a)
-            + (a.maturity_date ? (a.matured ? " · <strong>Matured " : " · <strong>Matures ") + esc(a.maturity_date) + "</strong>" : "")
-            + "</span>"
-            + '<button type="button" class="btn asset-maturity-btn" data-id="' + a.id + '" data-name="' + esc(a.name) + '" data-date="' + esc(a.maturity_date) + '">Maturity</button>'
-            + '<button type="button" class="btn asset-value-btn" data-id="' + a.id + '" data-name="' + esc(a.name) + '" data-value="' + esc(a.current_value) + '">Update value</button>'
-            + "</li>").join("")
-          + "</ul>"
-          + (closed.length === 0 ? "" : "<details><summary>Closed (" + closed.length + ")</summary>"
-            + '<ul class="receivable-list">'
-            + closed.map(a => '<li class="receivable-item">' + nameCell(a)
-              + '<span class="receivable-meta muted">' + esc(a.type) + realized(a) + "</span></li>").join("")
-            + "</ul></details>");
+        const [list, goals, trend] = await Promise.all([
+          getJSON("/assets" + ownerQueryString),
+          getJSON("/goals" + ownerQueryString),
+          getJSON("/assets/trend" + ownerQueryString)
+        ]);
+        goalState = goals;
+        renderKpis(list);
+        renderGoals();
+        renderTrend(trend);
+        renderTypes(list);
+        renderAssets(list);
+        const goalSelect = document.querySelector("#asset-form select[name=goal_id]");
+        if (goalSelect) goalSelect.innerHTML = goalOptions(Number(goalSelect.value));
       } catch (err) {
-        el.innerHTML = '<p class="muted">Could not load this section.</p>';
+        document.getElementById("assets-grid").innerHTML = '<p class="muted">Could not load assets: ' + esc(err.message) + "</p>";
       }
     }
+
+    function renderKpis(list) {
+      const gain = scaled(list.total_value, 2) - scaled(list.total_cost, 2);
+      const kpi = (label, value, cls) => '<div class="kpi"><span class="kpi-label">' + label + '</span><span class="kpi-value ' + (cls || "") + '">Rp. ' + fmtMoney(value) + "</span></div>";
+      document.getElementById("asset-kpis").innerHTML =
+        kpi("Value", list.total_value) + kpi("Cost", list.total_cost) + kpi("Gain", centsToString(gain), gain < 0n ? "neg" : "pos");
+    }
+
+    function renderGoals() {
+      renderKeepingOpen(document.getElementById("goals-grid"), goalState.goals.map(g => {
+        const sources = g.sources || [];
+        const linked = new Set(sources.map(s => s.account_id));
+        const free = goalState.accounts.find(a => !linked.has(a.id));
+        const editor = '<details data-key="goal-' + g.id + '"><summary>Target and accounts</summary>'
+          + '<form class="inline-form goal-target-form">'
+          + '<label>Target (empty removes)<input type="text" name="amount" inputmode="decimal" autocomplete="off" value="' + esc(g.target) + '"></label>'
+          + '<button type="submit" class="btn">Save</button></form>'
+          + "<ul>" + sources.map(s => "<li><span>" + esc(s.name) + " · counts " + fmtMoney(s.counted)
+            + (s.amount ? " of " + fmtMoney(s.amount) : " (rest of balance)") + "</span>"
+            + '<button type="button" class="btn goal-unlink-btn" data-account-id="' + s.account_id + '">Remove</button></li>').join("") + "</ul>"
+          + '<form class="inline-form goal-account-form">'
+          + '<label>Account<select name="account_id" required>'
+          + goalState.accounts.map(a => option(a.id, a.name + (linked.has(a.id) ? " (change)" : ""), free && a.id === free.id)).join("")
+          + "</select></label>"
+          + '<label>Amount (empty = rest)<input type="text" name="amount" inputmode="decimal" autocomplete="off"></label>'
+          + '<button type="submit" class="btn">Link</button></form></details>';
+        const allOwners = "<ul>" + sources.map(s => "<li><span>" + esc(s.name) + ownerSuffix(s.owner_id) + "</span>" + fmtMoney(s.counted) + "</li>").join("") + "</ul>";
+        return '<div class="goal-card" data-goal-id="' + g.id + '">'
+          + "<h3>" + esc(g.name) + "</h3>"
+          + '<span class="goal-total">Rp. ' + fmtMoney(g.total) + "</span>"
+          + (g.target
+            ? '<div class="bar-track"><div class="bar-fill bar-asset" style="width:' + Math.max(0, Math.min(100, Number(g.percent))) + '%"></div></div>'
+              + '<span class="muted">' + esc(g.percent) + "% of Rp. " + fmtMoney(g.target) + (OWNER_ID ? "" : " (all targets)") + "</span>"
+            : '<span class="muted">No target set</span>')
+          + '<span class="muted">Assets ' + fmtMoney(g.assets) + " · Accounts " + fmtMoney(g.accounts) + "</span>"
+          + (OWNER_ID ? editor : allOwners)
+          + "</div>";
+      }).join(""));
+    }
+
+    // Display only: Number() places the points, it never computes money that is stored.
+    function renderTrend(points) {
+      const el = document.getElementById("asset-trend");
+      const max = Math.max(...points.map(p => Math.max(Number(p.cost), Number(p.value))));
+      if (!(max > 0)) {
+        el.innerHTML = '<p class="muted">No data yet.</p>';
+        return;
+      }
+      const W = 640, H = 240, left = 52, right = 24, top = 10, bottom = 24;
+      const x = i => left + i * (W - left - right) / (points.length - 1);
+      const y = v => top + (1 - v / max) * (H - top - bottom);
+      const short = v => new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(v);
+      const monthName = m => new Date(m + "-01T00:00:00Z").toLocaleDateString("en", { month: "short", year: "2-digit", timeZone: "UTC" });
+      const grid = [0, 0.5, 1].map(f => '<line x1="' + left + '" x2="' + (W - right) + '" y1="' + y(max * f) + '" y2="' + y(max * f) + '" stroke="var(--line)"/>'
+        + '<text x="' + (left - 6) + '" y="' + (y(max * f) + 4) + '" text-anchor="end">' + short(max * f) + "</text>").join("");
+      const series = (key, label) => '<g class="trend-' + key + '"><polyline class="trend-line" points="' + points.map((p, i) => x(i) + "," + y(Number(p[key]))).join(" ") + '"/>'
+        + points.map((p, i) => '<circle class="trend-point" r="4" cx="' + x(i) + '" cy="' + y(Number(p[key])) + '"><title>' + monthName(p.month) + " · " + label + " Rp. " + fmtMoney(p[key]) + "</title></circle>").join("") + "</g>";
+      renderKeepingOpen(el, '<div class="cf-legend"><span><i class="dot trend-value"></i>Value</span><span><i class="dot trend-cost"></i>Cost</span></div>'
+        + '<svg class="trend-svg" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Asset cost and value by month">' + grid
+        + points.map((p, i) => i % 2 === 1 ? '<text x="' + x(i) + '" y="' + (H - 6) + '" text-anchor="middle">' + monthName(p.month) + "</text>" : "").join("")
+        + series("cost", "Cost") + series("value", "Value") + "</svg>"
+        + '<details data-key="trend-table"><summary>Table</summary><table class="cf-table"><thead><tr><th>Month</th><th class="num">Cost</th><th class="num">Value</th></tr></thead><tbody>'
+        + points.map(p => "<tr><td>" + monthName(p.month) + '</td><td class="num">' + fmtMoney(p.cost) + '</td><td class="num">' + fmtMoney(p.value) + "</td></tr>").join("")
+        + "</tbody></table></details>");
+    }
+
+    function renderTypes(list) {
+      const totals = {};
+      list.items.filter(a => !a.closed).forEach(a => {
+        totals[a.type] = (totals[a.type] || 0n) + scaled(a.current_value || a.cost, 2);
+      });
+      const all = Object.values(totals).reduce((sum, v) => sum + v, 0n);
+      document.getElementById("asset-types").innerHTML = all <= 0n ? '<p class="muted">No data yet.</p>'
+        : '<ul class="cat-list">' + Object.entries(totals).sort((a, b) => (b[1] > a[1] ? 1 : -1)).map(([type, v]) => {
+          const pct = Number(v * 1000n / all) / 10;
+          return '<li><div class="cat-item-top"><span class="cat-name">' + esc(type) + '</span><span class="cat-amt">' + fmtMoney(centsToString(v)) + "<em>" + pct + "%</em></span></div>"
+            + '<div class="bar-track"><div class="bar-fill bar-asset" style="width:' + pct + '%"></div></div></li>';
+        }).join("") + "</ul>";
+    }
+
+    function renderAssets(list) {
+      const el = document.getElementById("assets-grid");
+      if (list.items.length === 0) {
+        el.innerHTML = '<p class="muted">No assets yet.</p>';
+        return;
+      }
+      const goalName = id => (goalState.goals.find(g => g.id === id) || {}).name;
+      const editForm = (field, label, control, button) => '<form class="inline-form asset-edit-form" data-field="' + field + '"><label>' + label + control + '</label><button type="submit" class="btn">' + button + "</button></form>";
+      const row = a => '<div class="asset-item" data-asset-id="' + a.id + '">'
+        + '<div class="asset-head"><span class="asset-name">' + esc(a.name) + ownerSuffix(a.owner_id) + "</span>"
+        + (a.closed ? "" : "<strong>Rp. " + fmtMoney(a.current_value || a.cost) + "</strong>") + "</div>"
+        + '<div class="muted">' + esc(a.type)
+        + (a.closed ? "" : (a.quantity ? " · Qty " + esc(a.quantity) : "") + " · Cost " + fmtMoney(a.cost)
+          + (a.gain ? " · Gain " + fmtMoney(a.gain) : " · no value set"))
+        + (a.realized ? " · Realized " + fmtMoney(a.realized) : "")
+        + (a.maturity_date && !a.closed ? (a.matured ? " · <strong>Matured " : " · <strong>Matures ") + esc(a.maturity_date) + "</strong>" : "")
+        + (goalName(a.goal_id) ? ' · <span class="pill">' + esc(goalName(a.goal_id)) + "</span>" : "")
+        + "</div>"
+        + (a.closed ? "" : '<details data-key="edit-' + a.id + '"><summary>Edit</summary>'
+          + editForm("value", "Current value (empty clears)", '<input type="text" name="v" inputmode="decimal" autocomplete="off" value="' + esc(a.current_value) + '">', "Save value")
+          + editForm("maturity", "Maturity", '<input type="date" name="v" value="' + esc(a.maturity_date) + '">', "Save date")
+          + editForm("goal", "Goal", '<select name="v">' + goalOptions(a.goal_id) + "</select>", "Save goal")
+          + "</details>")
+        + '<details class="asset-history" data-key="history-' + a.id + '" data-id="' + a.id + '"><summary>History</summary><div class="table-scroll"></div></details>'
+        + "</div>";
+      const open = list.items.filter(a => !a.closed);
+      const closed = list.items.filter(a => a.closed);
+      renderKeepingOpen(el, open.map(row).join("")
+        + (closed.length === 0 ? "" : '<details data-key="closed"><summary>Closed (' + closed.length + ")</summary>" + closed.map(row).join("") + "</details>"));
+    }
+
+    async function loadAssetHistory(details) {
+      const box = details.querySelector("div");
+      try {
+        const entries = await getJSON("/assets/" + details.dataset.id + "/entries");
+        box.innerHTML = "<table><thead><tr><th>Added</th><th>Type</th><th>Cost</th><th>Qty</th><th>Received</th><th>Profit/Loss</th><th></th></tr></thead><tbody>"
+          + entries.map(e => "<tr><td>" + esc(fmtWIB(e.inserted_at)) + "</td><td>" + esc(e.kind) + (e.transaction_id ? " #" + e.transaction_id : "") + "</td><td>" + fmtMoney(e.amount) + "</td><td>" + esc(e.quantity) + "</td>"
+            + "<td>" + (e.proceeds ? fmtMoney(e.proceeds) : "") + "</td><td>" + (e.gain ? fmtMoney(e.gain) : "") + "</td>"
+            + '<td><button type="button" class="btn asset-undo-btn" data-id="' + e.id + '" data-kind="' + esc(e.kind) + '">' + (e.kind === "Opening" ? "Remove" : "Undo") + "</button></td></tr>").join("")
+          + "</tbody></table>";
+      } catch (err) {
+        box.innerHTML = '<p class="muted">Could not load history: ' + esc(err.message) + "</p>";
+      }
+    }
+
+    // "toggle" does not bubble, so it is caught on the way down.
+    document.addEventListener("toggle", function (e) {
+      if (e.target.classList?.contains("asset-history") && e.target.open) loadAssetHistory(e.target);
+    }, true);
+
+    document.addEventListener("submit", async function (e) {
+      const form = e.target;
+      const goal = form.closest("[data-goal-id]");
+      const field = name => form.elements[name].value;
+      let send;
+      if (form.id === "goal-form") {
+        send = () => sendJSON("POST", "/goals", { name: field("name") });
+      } else if (form.id === "asset-form") {
+        send = () => sendJSON("POST", "/assets", {
+          owner_id: parseInt(OWNER_ID, 10),
+          name: field("name"),
+          type: field("type"),
+          cost: field("cost"),
+          quantity: field("quantity"),
+          current_value: field("current_value"),
+          maturity_date: field("maturity_date"),
+          goal_id: parseInt(field("goal_id"), 10) || 0
+        });
+      } else if (form.classList.contains("goal-target-form")) {
+        send = () => sendJSON("PUT", "/goals/" + goal.dataset.goalId + "/target",
+          { owner_id: parseInt(OWNER_ID, 10), amount: field("amount") });
+      } else if (form.classList.contains("goal-account-form")) {
+        send = () => sendJSON("PUT", "/goals/" + goal.dataset.goalId + "/accounts/" + field("account_id"),
+          { amount: field("amount") });
+      } else if (form.classList.contains("asset-edit-form")) {
+        const kind = form.dataset.field;
+        const body = {
+          value: () => ({ current_value: field("v") }),
+          maturity: () => ({ maturity_date: field("v") }),
+          goal: () => ({ goal_id: parseInt(field("v"), 10) })
+        }[kind];
+        send = () => sendJSON("PUT", "/assets/" + form.closest("[data-asset-id]").dataset.assetId + "/" + kind, body());
+      } else {
+        return;
+      }
+      e.preventDefault();
+      try {
+        await send();
+        if (form.id === "goal-form" || form.id === "asset-form") form.reset();
+        await loadAssetsPage();
+      } catch (err) {
+        alert("Could not save: " + err.message);
+      }
+    });
+
+    document.addEventListener("click", async function (e) {
+      const btn = e.target.closest(".goal-unlink-btn");
+      if (!btn) return;
+      try {
+        await sendJSON("DELETE", "/goals/" + btn.closest("[data-goal-id]").dataset.goalId + "/accounts/" + btn.dataset.accountId);
+        await loadAssetsPage();
+      } catch (err) {
+        alert("Could not remove account: " + err.message);
+      }
+    });
 
     // Decimal string -> BigInt scaled by 10^places, so money math stays exact.
     function scaled(s, places) {
@@ -1379,22 +1644,6 @@
       if (cost) document.getElementById("sell-cost").value = cost;
     });
 
-    async function updateAssetMaturity(btn) {
-      const date = prompt('Maturity date of "' + btn.dataset.name + '" as YYYY-MM-DD (empty clears it):', btn.dataset.date);
-      if (date === null) return;
-      try {
-        const res = await fetch("/assets/" + btn.dataset.id + "/maturity", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ maturity_date: date })
-        });
-        if (!res.ok) throw new Error((await res.text()).trim() || res.statusText);
-        loadAssets();
-      } catch (err) {
-        alert("Could not update maturity date: " + err.message);
-      }
-    }
-
     async function openToAssetModal(btn) {
       let items = [];
       try {
@@ -1415,68 +1664,14 @@
       document.getElementById("to-asset-name").focus();
     }
 
-    function openAddAssetModal() {
-      showModal(
-        '<div class="sync-box"><h2>Add asset you already own</h2>'
-        + '<div class="muted">No transaction and no balance change.</div>'
-        + '<label>Name<br><input type="text" id="asset-name" maxlength="255" autocomplete="off"></label><br>'
-        + "<label>Type<br>" + assetTypeSelect("asset-type") + "</label><br>"
-        + '<label>Cost<br><input type="text" id="asset-cost" inputmode="decimal" autocomplete="off"></label><br>'
-        + '<label>Units / grams / lots (optional)<br><input type="text" id="asset-quantity" inputmode="decimal" autocomplete="off"></label><br>'
-        + '<label>Current value (optional)<br><input type="text" id="asset-current" inputmode="decimal" autocomplete="off"></label><br>'
-        + '<label>Maturity date (optional)<br><input type="date" id="asset-maturity"></label>'
-        + '<div class="sync-actions"><button type="button" class="btn" id="asset-cancel">Cancel</button>'
-        + '<button type="button" class="btn btn-primary" id="asset-create-confirm">Add</button></div></div>');
-      document.getElementById("asset-name").focus();
-    }
-
-    async function openAssetEntriesModal(btn) {
-      try {
-        const res = await fetch("/assets/" + btn.dataset.id + "/entries");
-        if (!res.ok) throw new Error((await res.text()).trim() || res.statusText);
-        const list = await res.json();
-        showModal(
-          '<div class="sync-box"><h2>' + esc(btn.dataset.name) + "</h2>"
-          + "<table><thead><tr><th>Added</th><th>Type</th><th>Cost</th><th>Qty</th><th>Received</th><th>Profit/Loss</th><th></th></tr></thead><tbody>"
-          + list.map(e => "<tr><td>" + esc(fmtWIB(e.inserted_at)) + "</td><td>" + esc(e.kind) + (e.transaction_id ? " #" + e.transaction_id : "") + "</td><td>" + fmtMoney(e.amount) + "</td><td>" + esc(e.quantity) + "</td>"
-            + "<td>" + (e.proceeds ? fmtMoney(e.proceeds) : "") + "</td><td>" + (e.gain ? fmtMoney(e.gain) : "") + "</td>"
-            + '<td><button type="button" class="btn asset-undo-btn" data-id="' + e.id + '" data-kind="' + esc(e.kind) + '">' + (e.kind === "Opening" ? "Remove" : "Undo") + "</button></td></tr>").join("")
-          + "</tbody></table>"
-          + '<div class="sync-actions"><button type="button" class="btn btn-primary" id="asset-cancel">Close</button></div></div>');
-      } catch (err) {
-        alert("Could not load entries: " + err.message);
-      }
-    }
-
-    async function updateAssetValue(btn) {
-      const value = prompt('Current value of "' + btn.dataset.name + '" (empty clears it):', btn.dataset.value);
-      if (value === null) return;
-      try {
-        const res = await fetch("/assets/" + btn.dataset.id + "/value", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ current_value: value })
-        });
-        if (!res.ok) throw new Error((await res.text()).trim() || res.statusText);
-        loadAssets();
-      } catch (err) {
-        alert("Could not update value: " + err.message);
-      }
-    }
-
     document.addEventListener("click", async function (e) {
       const t = e.target;
       const toAssetBtn = t.closest(".to-asset-btn");
-      const entriesBtn = t.closest(".asset-entries-btn");
-      const valueBtn = t.closest(".asset-value-btn");
       const undoBtn = t.closest(".asset-undo-btn");
       const sellBtn = t.closest(".sell-asset-btn");
-      const maturityBtn = t.closest(".asset-maturity-btn");
 
       if (sellBtn) {
         openSellAssetModal(sellBtn);
-      } else if (maturityBtn) {
-        updateAssetMaturity(maturityBtn);
       } else if (t.id === "sell-confirm") {
         const box = t.closest("[data-sell-id]");
         try {
@@ -1491,11 +1686,6 @@
         }
       } else if (toAssetBtn) {
         openToAssetModal(toAssetBtn);
-      } else if (entriesBtn) {
-        e.preventDefault();
-        openAssetEntriesModal(entriesBtn);
-      } else if (valueBtn) {
-        updateAssetValue(valueBtn);
       } else if (undoBtn) {
         const question = {
           Buy: "Undo? The amount goes back to the original expense.",
@@ -1509,8 +1699,6 @@
         } catch (err) {
           alert("Could not undo: " + err.message);
         }
-      } else if (t.id === "add-asset-btn") {
-        openAddAssetModal();
       } else if (t.id === "asset-cancel") {
         closeModal();
       } else if (t.id === "to-asset-confirm") {
@@ -1526,27 +1714,14 @@
         } catch (err) {
           alert("Could not move to asset: " + err.message);
         }
-      } else if (t.id === "asset-create-confirm") {
-        try {
-          await postJSON("/assets", {
-            owner_id: parseInt(OWNER_ID, 10),
-            name: fieldValue("asset-name"),
-            type: fieldValue("asset-type"),
-            cost: fieldValue("asset-cost"),
-            quantity: fieldValue("asset-quantity"),
-            current_value: fieldValue("asset-current"),
-            maturity_date: fieldValue("asset-maturity")
-          });
-          closeModal();
-          loadAssets();
-        } catch (err) {
-          alert("Could not add asset: " + err.message);
-        }
       }
     });
 
-    loadReceivables();
-    loadAssets();
+    if (IS_ASSETS) {
+      initAssetsPage();
+    } else {
+      loadReceivables();
+    }
     loadLastSync();
   </script>
 </body>

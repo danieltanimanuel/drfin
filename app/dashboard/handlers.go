@@ -107,7 +107,7 @@ func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	view := ShellView{Owners: list, IsAll: ownerID == nil, SelectedName: "All", SelectedMonth: month.Format("2006-01")}
+	view := ShellView{Owners: list, IsAll: ownerID == nil, SelectedName: "All", SelectedMonth: month.Format("2006-01"), IsAssets: r.URL.Query().Get("view") == "assets"}
 	if ownerID != nil {
 		view.SelectedOwnerID = *ownerID
 		found := false

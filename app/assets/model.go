@@ -45,6 +45,7 @@ type Summary struct {
 	Matured      bool   `json:"matured"`
 	Realized     string `json:"realized"` // profit (+) or loss (-) of all sales; empty without sales
 	Closed       bool   `json:"closed"`   // sold, with no cost left
+	GoalID       int    `json:"goal_id"`  // 0 = no goal
 }
 
 // Holding is what is left of an asset, read while its row is locked.
@@ -82,6 +83,7 @@ type CreateRequest struct {
 	Quantity     string `json:"quantity"`
 	CurrentValue string `json:"current_value"`
 	MaturityDate string `json:"maturity_date"` // YYYY-MM-DD, optional
+	GoalID       int    `json:"goal_id"`       // optional
 }
 
 type ValueRequest struct {

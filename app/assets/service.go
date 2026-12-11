@@ -75,7 +75,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return s.repo.Create(ctx, req.OwnerID, name, req.Type, cost, quantity, value, maturity)
+	return s.repo.Create(ctx, req.OwnerID, name, req.Type, cost, quantity, value, maturity, optionalID(req.GoalID))
 }
 
 func (s *Service) SetMaturity(ctx context.Context, id int, req MaturityRequest) error {
