@@ -24,6 +24,14 @@ func (s *Service) GetAccountByAccountNumber(accountNumber string, ownerID int) (
 	return s.repository.GetAccountByAccountNumber(accountNumber, ownerID)
 }
 
+func (s *Service) GetAccountByAccountNumberOtherOwner(accountNumber string, ownerID int) (*AccountDTO, error) {
+	return s.repository.GetAccountByAccountNumberOtherOwner(accountNumber, ownerID)
+}
+
+func (s *Service) FindAccountNamesByNumberMask(ownerID int, prefix, suffix string) ([]string, error) {
+	return s.repository.FindAccountNamesByNumberMask(ownerID, prefix, suffix)
+}
+
 func (s *Service) GetAccountOwnerID(accountID int) (int, error) {
 	return s.repository.GetOwnerID(accountID)
 }

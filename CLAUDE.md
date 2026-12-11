@@ -55,16 +55,14 @@ Read these only when relevant to the task:
 
 ### File Output Efficiency
 
-1. Never output an entire file if only part of it changed, regardless of file size.
-   - If 1 line of a 1,000-line file changes, output only that line with minimal anchor context.
-   - Never re-print unchanged imports, unchanged functions, or large boilerplate blocks.
-2. Use anchor-based snippets:
-   - Always state the target file path and the function/type/handler name.
-   - Mark unchanged areas with `// ... existing code ...`.
-   - Never use unified diff format or `+` / `-` line markers. Show the changed lines exactly as they should appear in the file, so they can be copied and pasted directly.
-   - Do not add `// UPDATED` or similar marker comments to changed lines. Show the changed lines exactly as they should appear in the file. Add a short prose explanation of a line only if it is needed to understand the change. When a line is removed, say so in prose instead of showing it.
-3. Full-file output is allowed only for a brand-new file that does not exist yet, and even then keep boilerplate minimal and relevant to the request. (New `*_test.go` files remain blocked by the test pause in "Testing".)
-4. When editing files directly, make the changes in place and report only the affected files and a concise change summary.
+1. Never output an entire file if only part of it changed, regardless of file size. Never re-print unchanged imports, functions, or boilerplate.
+2. Code changes the person applies manually: deliver one unified-diff patch file covering every changed and new file, and nothing else (no full files).
+   - Paths are relative to the repo root (`--- a/app/gmail/blu.go` / `+++ b/app/gmail/blu.go`). New files use `--- /dev/null`.
+   - Keep each file's existing line endings (many files are CRLF).
+   - Check that it applies (`git apply --check`) before handing it over, and give the command: `git apply <name>.patch`.
+   - Do not add `// UPDATED` or similar marker comments to changed code. Explain in prose only if needed.
+3. When editing files directly, make the changes in place and report only the affected files and a concise change summary.
+4. New `*_test.go` files remain blocked by the test pause in "Testing".
 
 ### Documentation Organization
 

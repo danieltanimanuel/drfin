@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/PuerkitoBio/goquery"
 	"google.golang.org/api/gmail/v1"
@@ -150,6 +151,16 @@ func parseBLUXML(htmlContent string, holderName string) ([]GmailDetailTransactio
 					Key:   "Biaya Admin",
 					Value: strings.TrimSpace(s.ParentsFilteredUntil("div", "html").Next().Text()),
 				})
+			case text == "TOTAL BAYAR": // PLN electricity layout uses uppercase labels
+				detailTransactions = append(detailTransactions, GmailDetailTransaction{
+					Key:   "Total Bayar",
+					Value: strings.TrimSpace(s.ParentsFiltered("div").First().Next().Text()),
+				})
+			case text == "JML KWH" || text == "NO METER" || text == "NAMA":
+				detailTransactions = append(detailTransactions, GmailDetailTransaction{
+					Key:   text,
+					Value: strings.TrimSpace(s.ParentsFiltered("div").First().Next().Text()),
+				})
 			case text == "Tgl & Jam Transaksi":
 				detailTransactions = append(detailTransactions, GmailDetailTransaction{
 					Key:   "Tgl & Jam Transaksi",
@@ -163,6 +174,11 @@ func parseBLUXML(htmlContent string, holderName string) ([]GmailDetailTransactio
 			case text == "Nominal Tagihan":
 				detailTransactions = append(detailTransactions, GmailDetailTransaction{
 					Key:   "Nominal Tagihan",
+					Value: strings.TrimSpace(s.ParentsFilteredUntil("div", "html").Next().Text()),
+				})
+			case text == "Nominal E-Wallet":
+				detailTransactions = append(detailTransactions, GmailDetailTransaction{
+					Key:   "Nominal E-Wallet",
 					Value: strings.TrimSpace(s.ParentsFilteredUntil("div", "html").Next().Text()),
 				})
 			case text == "MPAN":
@@ -269,7 +285,21 @@ func parseBCAXML(htmlContent string) ([]GmailDetailTransaction, error) {
 	return detailTransactions, nil
 }
 
+// extractMail extracts the mail body and, for blu emails, adds the received
+// date (WIB wall-clock) as "Email Date" for emails without a body date (PLN).
 func extractMail(message *gmail.Message, holderName string) (*GmailExtractedData, error) {
+	data, err := extractMailBody(message, holderName)
+	if data != nil && data.Title == EmailTitleTransaksiBlu {
+		wib := time.FixedZone("WIB", 7*60*60)
+		data.DetailTransaction = append(data.DetailTransaction, GmailDetailTransaction{
+			Key:   "Email Date",
+			Value: time.UnixMilli(message.InternalDate).In(wib).Format("2006-01-02 15:04:05"),
+		})
+	}
+	return data, err
+}
+
+func extractMailBody(message *gmail.Message, holderName string) (*GmailExtractedData, error) {
 	emailTitle := extractMailTitle(message)
 	for _, part := range message.Payload.Parts {
 		// logdr.Info("","2- ", part.MimeType)

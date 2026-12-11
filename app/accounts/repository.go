@@ -138,6 +138,49 @@ func (r *Repository) GetAccountByAccountNumber(accountNumber string, ownerID int
 	return &account, nil
 }
 
+// FindAccountNamesByNumberMask returns the names of the owner's open accounts whose
+// account_number starts with prefix (4 digits) and ends with suffix (2 digits).
+func (r *Repository) FindAccountNamesByNumberMask(ownerID int, prefix, suffix string) ([]string, error) {
+	rows, err := r.db.Query(`SELECT name FROM accounts
+		WHERE owner_id = $1 AND status = 'O'
+		  AND LEFT(account_number, 4) = $2 AND RIGHT(account_number, 2) = $3
+		ORDER BY id`, ownerID, prefix, suffix)
+	if err != nil {
+		log.Printf("Error fetching accounts by number mask: %v", err)
+		return nil, fmt.Errorf("could not retrieve accounts by number mask: %v", err)
+	}
+	defer rows.Close()
+
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, fmt.Errorf("could not scan account name: %v", err)
+		}
+		names = append(names, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating rows: %v", err)
+	}
+	return names, nil
+}
+
+// GetAccountByAccountNumberOtherOwner finds an account with this number that
+// belongs to an owner other than ownerID. Used for cross-owner transfers.
+func (r *Repository) GetAccountByAccountNumberOtherOwner(accountNumber string, ownerID int) (*AccountDTO, error) {
+	var account AccountDTO
+	err := r.db.QueryRow(`SELECT name, account_number, owner_id FROM accounts WHERE account_number = $1 AND owner_id <> $2 ORDER BY id LIMIT 1`, accountNumber, ownerID).
+		Scan(&account.Name, &account.AccountNumber, &account.OwnerID)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, err
+		}
+		log.Printf("Error fetching Account by account_number (other owner): %v", err)
+		return nil, fmt.Errorf("could not retrieve account_number: %v", err)
+	}
+	return &account, nil
+}
+
 func (r *Repository) GetOwnerID(accountID int) (int, error) {
 	var ownerID int
 	err := r.db.QueryRow(`SELECT owner_id FROM accounts WHERE id = $1`, accountID).Scan(&ownerID)

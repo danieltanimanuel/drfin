@@ -2,16 +2,13 @@ package gmail
 
 import (
 	"context"
+	"database/sql"
 	"drfin/app/categoryrules"
 	"drfin/app/transactions"
+	"errors"
 	"fmt"
+	"regexp"
 	"strings"
-)
-
-const (
-	otherOwnerCardNo   = "0000000019****97"
-	otherOwnerCardName = "***INA ANAS**SI"
-	otherOwnerID       = 2 // Regina
 )
 
 // accountFromSourceOfFund maps the BCA "Source of Fund" field to an owned account name.
@@ -31,6 +28,35 @@ func accountFromSourceOfFund(sourceOfFund string) (string, bool) {
     	return "Tahapan Xpresi", true
 	}
 	return "", false
+}
+
+// maskedSourceRe matches a masked account number such as "2060xxxx25".
+var maskedSourceRe = regexp.MustCompile(`^(\d{4})[xX*]+(\d{2})$`)
+
+// accountForVirtualAccount resolves the paying account of a BCA Virtual Account payment.
+// A masked number matches the owner's open accounts by first 4 and last 2 digits:
+// none -> "Tahapan Gold", exactly one -> that account, several -> error (never guess).
+// Any other value uses accountFromSourceOfFund, then falls back to "Tahapan Gold".
+func (s *Service) accountForVirtualAccount(ownerID int, sourceOfFund string) (string, error) {
+	sourceOfFund = strings.TrimSpace(sourceOfFund)
+	if m := maskedSourceRe.FindStringSubmatch(sourceOfFund); m != nil {
+		names, err := s.accountService.FindAccountNamesByNumberMask(ownerID, m[1], m[2])
+		if err != nil {
+			return "", err
+		}
+		switch len(names) {
+		case 0:
+			return "Tahapan Gold", nil
+		case 1:
+			return names[0], nil
+		default:
+			return "", fmt.Errorf("source of fund matches %d accounts", len(names))
+		}
+	}
+	if name, ok := accountFromSourceOfFund(sourceOfFund); ok {
+		return name, nil
+	}
+	return "Tahapan Gold", nil
 }
 
 func (s *Service) handleTransaksiBCA(ctx context.Context, data *GmailExtractedData) error {
@@ -89,6 +115,28 @@ func (s *Service) handleTransaksiBCA(ctx context.Context, data *GmailExtractedDa
 		})
 		return s.saveTransaction(ctx, data, dto)
 
+	case "Transfer to BCA Virtual Account":
+		amount, ok := ParseAmount(mapData["Total Payment"], EmailTitleTransaksiBCA)
+		if !ok {
+			return fmt.Errorf("invalid Total Payment number format")
+		}
+		account, err := s.accountForVirtualAccount(data.OwnerID, mapData["Source of Fund"])
+		if err != nil {
+			return err
+		}
+		dto := &transactions.CreateTransactionDTO{
+			TradeDate:   tradeDate,
+			Type:        "Expense",
+			Category:    "Unknown",
+			Account:     account,
+			Amount:      amount,
+			Description: mapData["Company/Product Name"],
+			Status:      "Waiting",
+			Source:      "Email",
+		}
+		s.applyCategory(ctx, dto, categoryrules.Keys{Description: dto.Description})
+		return s.saveTransaction(ctx, data, dto)
+
 	case "Credit Card & Paylater - BCA":
 		amount, ok := ParseAmount(mapData["Total Payment"], EmailTitleTransaksiBCA)
 		if !ok {
@@ -105,10 +153,13 @@ func (s *Service) handleTransaksiBCA(ctx context.Context, data *GmailExtractedDa
 			Status:      "Waiting",
 			Source:      "Email",
 		}
-		// UPDATED: pay another owner's card -> credit that owner's "CC BCA"
-		if strings.TrimSpace(mapData["Card No. / Customer No."]) == otherOwnerCardNo &&
-			strings.TrimSpace(mapData["Name"]) == otherOwnerCardName {
-			dto.AccountDestOwnerID = otherOwnerID
+		// Paying another owner's card: credit that owner's card account, found by card number.
+		cardNo := strings.TrimSpace(mapData["Card No. / Customer No."])
+		if other, err := s.accountService.GetAccountByAccountNumberOtherOwner(cardNo, data.OwnerID); err == nil {
+			dto.AccountDest = other.Name
+			dto.AccountDestOwnerID = other.OwnerID
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
 		}
 		return s.saveTransaction(ctx, data, dto)
 	
