@@ -9,6 +9,7 @@ import (
 
 	"drfin/app/accountgroups"
 	"drfin/app/accounts"
+	"drfin/app/assets"
 	"drfin/app/categories"
 	"drfin/app/categoryrules"
 	"drfin/app/dashboard"
@@ -94,9 +95,13 @@ func (apis *APIServer) Run() error {
 	receivablesRepository := receivables.NewRepository(apis.db)
 	receivablesHandler := receivables.NewHandler(receivablesRepository, accountsService)
 
+	// Initialize Assets
+	assetsRepository := assets.NewRepository(apis.db)
+	assetsHandler := assets.NewHandler(assets.NewService(assetsRepository))
+
 	// Initialize Transactions
 	transactionsRepository := transactions.NewRepository(apis.db)
-	transactionsService := transactions.NewService(transactionsRepository, accountsRepository, transactiontypesRepository, categoryRepository, receivablesRepository)
+	transactionsService := transactions.NewService(transactionsRepository, accountsRepository, transactiontypesRepository, categoryRepository, receivablesRepository, assetsRepository)
 	transactionsHandler := transactions.NewHandler(transactionsService)
 
 	// Initialize last email
@@ -111,7 +116,11 @@ func (apis *APIServer) Run() error {
 	gmailService := gmail.NewService(transactionsService, accountsService, lastEmailRepository, processedGmailRepository, ownersRepository, categoryrulesRepository)
 	gmailHandler := gmail.NewHandler(gmailService)
 
-	dashboardHandler := dashboard.NewHandler(accountsService, transactionsService, categoryService, transactiontypesService, ownersRepository, rend)
+	// Initialize Category Rules
+	categoryrulesService := categoryrules.NewService(categoryrulesRepository, categoryService, transactionsService)
+	categoryrulesHandler := categoryrules.NewHandler(categoryrulesService)
+
+	dashboardHandler := dashboard.NewHandler(accountsService, transactionsService, categoryService, transactiontypesService, ownersRepository, categoryrulesService, rend)
 
 	// Register routes with specific methods (GET, POST, PUT, DELETE)
 	categoryHandler.RegisterHandler(router)
@@ -120,7 +129,9 @@ func (apis *APIServer) Run() error {
 	transactiontypesHandler.RegisterHandler(router)
 	transactionsHandler.RegisterHandler(router)
 	receivablesHandler.RegisterHandler(router)
+	assetsHandler.RegisterHandler(router)
 	gmailHandler.RegisterHandler(router)
+	categoryrulesHandler.RegisterHandler(router)
 	dashboardHandler.RegisterHandler(router)
 
 	// Serve static files via router

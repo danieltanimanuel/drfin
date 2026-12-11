@@ -23,14 +23,15 @@ type LayoutDateTime string
 type EmailTitle string
 
 const (
-	EmailTitleCreditCardBCA       EmailTitle     = "Credit Card Transaction Notification"
-	EmailTitleTransaksiBlu        EmailTitle     = "Transaksimu Pakai blu Berhasil"
-	EmailTitleTransaksiBCA        EmailTitle     = "Internet Transaction Journal"
-	LayoutDateTimeCCBCA           LayoutDateTime = "02-01-2006 15:04:05"
-	LayoutDateTimeDDMMMYYYYHHMMSS LayoutDateTime = "02 Jan 2006 15:04:05"
-	AmountFormatRp                AmountFormat   = "Rp"
-	AmountFormatBCA               AmountFormat   = "IDR"
-	TargetMessageID                              = "198d6af7ea2020da" // Replace with actual message ID
+	EmailTitleCreditCardBCA         EmailTitle     = "Credit Card Transaction Notification"
+	EmailTitleCreditCardBCAReversal EmailTitle     = "Credit Card Reversal/Void Transaction Notification"
+	EmailTitleTransaksiBlu          EmailTitle     = "Transaksimu Pakai blu Berhasil"
+	EmailTitleTransaksiBCA          EmailTitle     = "Internet Transaction Journal"
+	LayoutDateTimeCCBCA             LayoutDateTime = "02-01-2006 15:04:05"
+	LayoutDateTimeDDMMMYYYYHHMMSS   LayoutDateTime = "02 Jan 2006 15:04:05"
+	AmountFormatRp                  AmountFormat   = "Rp"
+	AmountFormatBCA                 AmountFormat   = "IDR"
+	TargetMessageID                                = "198d6af7ea2020da" // Replace with actual message ID
 )
 
 type Service struct {
@@ -58,7 +59,7 @@ func NewService(transactionService *transactions.Service,
 
 func shouldProcessTitle(format EmailTitle) bool {
 	switch format {
-	case EmailTitleCreditCardBCA, EmailTitleTransaksiBlu, EmailTitleTransaksiBCA:
+	case EmailTitleCreditCardBCA, EmailTitleCreditCardBCAReversal, EmailTitleTransaksiBlu, EmailTitleTransaksiBCA:
 		// case EmailTitleTransaksiBlu:
 		return true
 	default:
@@ -68,6 +69,7 @@ func shouldProcessTitle(format EmailTitle) bool {
 
 var allowedTitles = map[EmailTitle]struct{}{
 	EmailTitleCreditCardBCA: {},
+	EmailTitleCreditCardBCAReversal: {},
 	EmailTitleTransaksiBlu:  {},
 	EmailTitleTransaksiBCA:  {},
 }
@@ -92,8 +94,8 @@ func (s *Service) syncMail(ctx context.Context, owner owners.Owner) error {
 	logdr.Info("checkpoint internal_date:", "lastinternaldate", lastInternalDate)
 
 	// 2. Coarse Gmail query (date-based)
-	query := fmt.Sprintf(`after:%d {subject:"%s" subject:"%s" subject:"%s"}`,
-		lastInternalDate/1000, EmailTitleCreditCardBCA, EmailTitleTransaksiBlu, EmailTitleTransaksiBCA)
+	query := fmt.Sprintf(`after:%d {subject:"%s" subject:"%s" subject:"%s" subject:"%s"}`,
+		lastInternalDate/1000, EmailTitleCreditCardBCA, EmailTitleCreditCardBCAReversal, EmailTitleTransaksiBlu, EmailTitleTransaksiBCA)
 	logdr.Info("Fetch email with query", "query", query)
 
 	msgs, err := listMessages(srv, "me", query)
@@ -221,6 +223,7 @@ func (s *Service) syncMail(ctx context.Context, owner owners.Owner) error {
 func (s *Service) createTransactionFromGmail(ctx context.Context, data *GmailExtractedData) error {
 	handlers := map[EmailTitle]func(context.Context, *GmailExtractedData) error{
 		EmailTitleCreditCardBCA: s.handleCreditCardBCA,
+		EmailTitleCreditCardBCAReversal: s.handleCreditCardBCAReversal,
 		EmailTitleTransaksiBlu:  s.handleTransaksiBlu,
 		EmailTitleTransaksiBCA:  s.handleTransaksiBCA,
 	}

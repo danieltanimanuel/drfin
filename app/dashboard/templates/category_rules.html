@@ -1,0 +1,79 @@
+<div class="rules">
+  <h3>Category rules</h3>
+  <p class="muted">Shared by all owners. Merchant PAN and destination account rules only apply to new Gmail imports.</p>
+  <p id="rules-status" class="rules-status" aria-live="polite"></p>
+
+  <div class="rule-list">
+    {{range $r := .Rules}}
+      <details class="rule-row{{if not $r.ID}} rule-new{{else if not $r.Active}} is-off{{end}}" data-id="{{$r.ID}}">
+        <summary>
+          {{if $r.ID}}
+            <span class="rule-text">
+              <span class="rule-when">{{if eq $r.Field "merchant_pan"}}Merchant PAN{{else if eq $r.Field "dest_account"}}Destination account{{else}}Description{{end}} {{if eq $r.Type "exact"}}is{{else}}contains{{end}}</span>
+              <strong class="rule-pattern">{{$r.Pattern}}</strong>
+              <span class="rule-arrow" aria-hidden="true">&rarr;</span>
+              <span class="pill">{{range $.Categories}}{{if eq .ID $r.CategoryID}}{{.Name}}{{end}}{{end}}</span>
+            </span>
+            <span class="rule-meta">
+              {{if not $r.Active}}<span class="pill pill-muted">Off</span>{{end}}
+              <span>Priority {{$r.Priority}}</span>
+              <span class="rule-edit">Edit</span>
+            </span>
+          {{else}}
+            <span class="rule-add">+ New rule</span>
+          {{end}}
+        </summary>
+
+        <div class="rule-form">
+          <label>Match
+            <select name="match_field">
+              <option value="description"{{if eq $r.Field "description"}} selected{{end}}>Description</option>
+              <option value="merchant_pan"{{if eq $r.Field "merchant_pan"}} selected{{end}}>Merchant PAN</option>
+              <option value="dest_account"{{if eq $r.Field "dest_account"}} selected{{end}}>Destination account</option>
+            </select>
+          </label>
+          <label>Type
+            <select name="match_type">
+              <option value="contains"{{if eq $r.Type "contains"}} selected{{end}}>contains</option>
+              <option value="exact"{{if eq $r.Type "exact"}} selected{{end}}>exact</option>
+            </select>
+          </label>
+          <label class="rule-wide">Pattern
+            <input type="text" name="pattern" value="{{$r.Pattern}}" placeholder="Text to look for" />
+          </label>
+          <label>Category
+            <select name="category_id">
+              <option value="">Choose&hellip;</option>
+              {{range $.Categories}}<option value="{{.ID}}"{{if eq .ID $r.CategoryID}} selected{{end}}>{{.Name}}</option>{{end}}
+            </select>
+          </label>
+          <label>Priority
+            <input type="number" name="priority" value="{{$r.Priority}}" step="1" />
+          </label>
+          <div class="rule-actions">
+            <label class="rule-active"><input type="checkbox" name="active"{{if $r.Active}} checked{{end}} /> Active</label>
+            {{if $r.ID}}
+              <button type="button" class="btn rule-delete">Delete</button>
+              <button type="button" class="btn btn-primary rule-save">Save</button>
+            {{else}}
+              <button type="button" class="btn btn-primary rule-save">Add rule</button>
+            {{end}}
+          </div>
+        </div>
+      </details>
+    {{end}}
+  </div>
+
+  <div id="rules-loading" class="rules-loading" role="progressbar" aria-label="Running rules" hidden><div></div></div>
+  <div id="rules-preview"></div>
+
+  <details class="rules-history">
+    <summary>Run history</summary>
+    <div id="rules-history"></div>
+  </details>
+
+  <div class="popup-foot">
+    <button type="button" id="rules-preview-btn" class="btn">Run on Unknown expenses</button>
+    <button type="button" id="rules-close" class="btn">Close</button>
+  </div>
+</div>

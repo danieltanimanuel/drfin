@@ -19,6 +19,7 @@ var (
 	ErrResetBlocked = errors.New("gmail reset blocked")
 	ErrInvalidEdit  = errors.New("invalid transaction edit")
 	ErrHasReceivable = errors.New("transaction is linked to a receivable")
+	ErrHasAsset      = errors.New("transaction is linked to an asset")
 )
 
 type Transaction struct {
@@ -54,6 +55,7 @@ type TransactionDTO struct {
 	LastUpdatedAt time.Time       `json:"last_updated_at"`
 	ConfirmedAt   *time.Time      `json:"confirmed_at"`
 	OwnerName     string          `json:"owner_name,omitempty"`
+	AssetName     string          `json:"asset_name,omitempty"` // set when moved to an asset; list query only
 }
 
 // AmountPlain returns the amount as an unformatted 2-decimal string for form inputs.

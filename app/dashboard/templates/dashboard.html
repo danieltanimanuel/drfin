@@ -28,6 +28,11 @@
           <a href="/dashboard?owner={{.ID}}" class="sidebar-link{{if eq .ID $.SelectedOwnerID}} is-active{{end}}"{{if eq .ID $.SelectedOwnerID}} aria-current="page"{{end}}>{{.DisplayName}}</a>
         {{end}}
       </nav>
+      <nav class="sidebar-nav sidebar-config" aria-label="Config">
+        <span class="sidebar-label">Config</span>
+        <button type="button" id="category-config-btn" class="sidebar-link">Categories</button>
+        <button type="button" id="category-rules-btn" class="sidebar-link">Category rules</button>
+      </nav>
     </aside>
      <div class="dash">
       <header class="dash-header">
@@ -42,6 +47,7 @@
           <button type="button" id="month-next" class="btn" aria-label="Next month">›</button>
         </div>
         <button type="button" id="sync-gmail-btn" class="btn">Sync Gmail</button>
+        <button type="button" id="categorize-btn" class="btn">Categorize</button>
         <div id="sync-owner-data" hidden>
           {{range .Owners}}<span data-id="{{.ID}}" data-name="{{.DisplayName}}"></span>{{end}}
         </div>
@@ -61,6 +67,9 @@
           <div id="accounts-grid"></div>
           <h2 class="receivables-title">Receivables</h2>
           <div id="receivables-grid"></div>
+          <h2 class="receivables-title">Assets</h2>
+          <div id="assets-grid"></div>
+          {{if not .IsAll}}<button type="button" class="btn" id="add-asset-btn">+ Add asset</button>{{end}}
         </aside>
 
         <section id="all-transactions" class="card dash-main">
@@ -92,6 +101,7 @@
 
     let currentMonth = document.body.dataset.month;
     let selectedDays = null; // null = server default (latest day)
+    let selectedCategory = ""; // "" = all categories
     let accountOwner = null; // All view: owner whose accounts are shown (null = server default)
 
     function withOwner(url) {
@@ -126,8 +136,11 @@
     }
 
     async function loadTransactions() {
-      const url = "/dashboard/transactions"
-        + (selectedDays ? "?days=" + encodeURIComponent(selectedDays.join(",")) : "");
+      const params = new URLSearchParams();
+      if (selectedDays) params.set("days", selectedDays.join(","));
+      if (selectedCategory) params.set("category", selectedCategory);
+      const query = params.toString();
+      const url = "/dashboard/transactions" + (query ? "?" + query : "");
       await loadFragment(url, "transactions-grid");
     }
 
@@ -170,6 +183,13 @@
     document.getElementById("month-prev").addEventListener("click", () => shiftMonth(-1));
     document.getElementById("month-next").addEventListener("click", () => shiftMonth(1));
     document.getElementById("month-input").addEventListener("change", (e) => setMonth(e.target.value));
+
+    document.addEventListener("change", function (e) {
+      if (e.target.id !== "category-filter") return;
+      selectedCategory = e.target.value;
+      selectedDays = null;
+      loadTransactions();
+    });
 
     // Day pager: click = single day, Ctrl/Shift-click = add/remove, plus presets and prev/next.
     document.addEventListener("click", function (e) {
@@ -254,6 +274,239 @@
       document.getElementById("modal-content").innerHTML = "";
     }
 
+    // Categorize popup: each dropdown change saves its own row.
+    let categorizeSaves = []; // saves made since the popup was opened
+
+    async function openCategorizeModal() {
+      const response = await fetch(withOwner("/dashboard/uncategorized"));
+      if (!response.ok) {
+        alert("Could not load uncategorized expenses.");
+        return;
+      }
+      categorizeSaves = [];
+      document.getElementById("modal-content").innerHTML = await response.text();
+      document.getElementById("modal-overlay").style.display = "flex";
+    }
+
+    async function saveCategory(select) {
+      const status = select.closest("tr").querySelector(".uncat-status");
+      select.disabled = true;
+      status.textContent = "Saving…";
+      try {
+        const res = await fetch(`/transactions/${select.dataset.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ category: select.value })
+        });
+        if (!res.ok) throw new Error();
+        select.dataset.saved = select.value;
+        select.options[0].disabled = true;
+        status.textContent = "✓ Saved";
+      } catch (err) {
+        select.value = select.dataset.saved || "";
+        status.textContent = "Failed";
+      }
+      select.disabled = false;
+    }
+
+    document.addEventListener("change", function (e) {
+      if (e.target.classList.contains("uncat-category") && e.target.value) {
+        categorizeSaves.push(saveCategory(e.target));
+      }
+    });
+
+    document.addEventListener("click", async function (e) {
+      if (e.target.id === "categorize-btn") {
+        openCategorizeModal();
+      } else if (e.target.id === "uncat-close") {
+        const saves = categorizeSaves;
+        categorizeSaves = [];
+        closeModal();
+        if (saves.length) {
+          await Promise.all(saves);
+          reloadDashboardSections();
+        }
+      }
+    });
+
+    // Category rules config popup
+    let rulesApplied = false; // reload the dashboard on close only if something changed
+
+    async function openCategoryRules(message) {
+      const response = await fetch("/dashboard/category-rules");
+      if (!response.ok) {
+        alert("Could not load category rules.");
+        return;
+      }
+      document.getElementById("modal-content").innerHTML = await response.text();
+      document.getElementById("modal-overlay").style.display = "flex";
+      document.getElementById("rules-status").textContent = message || "";
+      await loadRuleHistory();
+    }
+
+    async function loadFragmentInto(url, id, failure) {
+      let html = `<p class="muted">${failure}</p>`;
+      try {
+        const res = await fetch(url);
+        if (res.ok) html = await res.text();
+      } catch (err) { /* keep the failure message */ }
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = html; // the popup may be closed by now
+    }
+
+    function loadRuleHistory() {
+      return loadFragmentInto("/dashboard/category-rules/runs", "rules-history", "Could not load run history.");
+    }
+
+    // Shows the loading bar and blocks a second run while one is in progress.
+    function setRulesBusy(busy) {
+      const bar = document.getElementById("rules-loading");
+      if (bar) bar.hidden = !busy;
+      document.querySelectorAll("#rules-preview-btn, #rules-apply-btn").forEach((b) => { b.disabled = busy; });
+    }
+
+    async function sendRule(button, method) {
+      const row = button.closest(".rule-row");
+      const field = (name) => row.querySelector(`[name="${name}"]`);
+      const id = row.dataset.id;
+      const options = { method };
+      if (method !== "DELETE") {
+        options.headers = { "Content-Type": "application/json" };
+        options.body = JSON.stringify({
+          match_field: field("match_field").value,
+          match_type: field("match_type").value,
+          pattern: field("pattern").value,
+          category_id: Number(field("category_id").value),
+          priority: Number(field("priority").value),
+          active: field("active").checked
+        });
+      }
+      button.disabled = true;
+      const res = await fetch(id === "0" ? "/category-rules" : `/category-rules/${id}`, options);
+      if (!res.ok) {
+        document.getElementById("rules-status").textContent = await res.text();
+        button.disabled = false;
+        return;
+      }
+      // Re-render; this also drops a preview made with the old rules.
+      await openCategoryRules(method === "DELETE" ? "Rule deleted." : "Rule saved.");
+    }
+
+    async function previewRules() {
+      document.getElementById("rules-status").textContent = "";
+      document.getElementById("rules-preview").innerHTML = "";
+      setRulesBusy(true);
+      await loadFragmentInto(withOwner("/dashboard/category-rules/preview"), "rules-preview", "Could not run the rules.");
+      setRulesBusy(false);
+    }
+
+    async function applyRules() {
+      const changes = Array.from(document.querySelectorAll(".rules-match"), (row) => ({
+        id: Number(row.dataset.id),
+        category_id: Number(row.dataset.categoryId)
+      }));
+      setRulesBusy(true);
+      let result;
+      try {
+        const res = await fetch(withOwner("/category-rules/apply"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ changes })
+        });
+        if (!res.ok) throw new Error();
+        result = await res.json();
+      } catch (err) {
+        document.getElementById("rules-status").textContent = "Could not apply the rules.";
+        setRulesBusy(false);
+        return;
+      }
+      rulesApplied = true;
+      let message = `Updated ${result.updated} transaction(s).`;
+      if (result.skipped) message += ` Skipped ${result.skipped} that changed since the preview.`;
+      document.getElementById("rules-status").textContent = message;
+      document.getElementById("rules-preview").innerHTML = "";
+      // The summary of this run is shown where the preview was.
+      if (result.run_id) {
+        await loadFragmentInto(`/dashboard/category-rules/runs/${result.run_id}`, "rules-preview", "Could not load the summary.");
+        await loadRuleHistory();
+      }
+      setRulesBusy(false);
+    }
+
+    document.addEventListener("click", function (e) {
+      if (e.target.id === "category-rules-btn") {
+        openCategoryRules();
+      } else if (e.target.classList.contains("rule-save")) {
+        sendRule(e.target, e.target.closest(".rule-row").dataset.id === "0" ? "POST" : "PUT");
+      } else if (e.target.classList.contains("rule-delete")) {
+        if (confirm("Delete this rule?")) sendRule(e.target, "DELETE");
+      } else if (e.target.id === "rules-preview-btn") {
+        previewRules();
+      } else if (e.target.id === "rules-apply-btn") {
+        applyRules();
+      } else if (e.target.classList.contains("rules-run-btn")) {
+        loadFragmentInto(`/dashboard/category-rules/runs/${e.target.dataset.id}`, "rules-run-detail", "Could not load this run.");
+      } else if (e.target.id === "rules-close") {
+        closeModal();
+        if (rulesApplied) {
+          rulesApplied = false;
+          reloadDashboardSections();
+        }
+      }
+    });
+
+    // Category list config popup
+    let categoriesChanged = false; // reload the dashboard on close only if something changed
+
+    async function openCategoryConfig(message) {
+      const response = await fetch("/dashboard/category-config");
+      if (!response.ok) {
+        alert("Could not load categories.");
+        return;
+      }
+      document.getElementById("modal-content").innerHTML = await response.text();
+      document.getElementById("modal-overlay").style.display = "flex";
+      document.getElementById("category-status").textContent = message || "";
+    }
+
+    async function saveCategoryName(button) {
+      const row = button.closest(".category-row");
+      const id = row.dataset.id;
+      button.disabled = true;
+      const res = await fetch(id === "0" ? "/categories" : `/categories/${id}`, {
+        method: id === "0" ? "POST" : "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: row.querySelector('[name="name"]').value })
+      });
+      if (!res.ok) {
+        document.getElementById("category-status").textContent = await res.text();
+        button.disabled = false;
+        return;
+      }
+      categoriesChanged = true;
+      await openCategoryConfig("Category saved.");
+    }
+
+    document.addEventListener("click", function (e) {
+      if (e.target.id === "category-config-btn") {
+        openCategoryConfig();
+      } else if (e.target.classList.contains("category-save")) {
+        saveCategoryName(e.target);
+      } else if (e.target.id === "category-close") {
+        closeModal();
+        if (categoriesChanged) {
+          categoriesChanged = false;
+          reloadDashboardSections();
+        }
+      }
+    });
+
+    // Show a category's Save button only once its name differs.
+    document.addEventListener("input", function (e) {
+      const tile = e.target.closest(".category-tile");
+      if (tile) tile.classList.toggle("is-dirty", e.target.value !== e.target.defaultValue);
+    });
+
     async function reloadDashboardSections() {
       // balances, totals, charts and lists all depend on transactions
       await loadGrids();
@@ -302,6 +555,32 @@
       closeModal();
 
       await reloadDashboardSections();
+    });
+
+    // =====================================================
+    // Transaction Type → Category visibility (Adjustment has none)
+    // and New Transaction destination account visibility
+    // =====================================================
+
+    document.addEventListener("change", function (e) {
+
+        if (e.target.id !== "transaction-type" && e.target.id !== "txn-type") {
+            return;
+        }
+
+        const category = document.getElementById("category-container");
+
+        if (category) {
+            category.style.display =
+                e.target.value === "Adjustment" ? "none" : "block";
+        }
+
+        const wrapper = document.getElementById("dest-account-wrapper");
+
+        if (wrapper) {
+            wrapper.style.display =
+                e.target.value === "Transfer" ? "block" : "none";
+        }
     });
 
     // =====================================================
@@ -982,7 +1261,292 @@
       }
     });
 
+    // =====================================================
+    // Assets: bonds, funds, deposits, stock, gold
+    // =====================================================
+    const ASSET_TYPES = ["Bond", "Mutual Fund", "Deposit", "Stock", "Gold", "Other"];
+    const assetsUrl = "/assets" + (OWNER_ID ? "?owner=" + encodeURIComponent(OWNER_ID) : "");
+    const fieldValue = id => document.getElementById(id).value;
+
+    function assetTypeSelect(id) {
+      return '<select id="' + id + '">' + ASSET_TYPES.map(t => "<option>" + t + "</option>").join("") + "</select>";
+    }
+
+    function showModal(html) {
+      document.getElementById("modal-content").innerHTML = html;
+      document.getElementById("modal-overlay").style.display = "flex";
+    }
+
+    async function loadAssets() {
+      const el = document.getElementById("assets-grid");
+      try {
+        const res = await fetch(assetsUrl);
+        if (!res.ok) throw new Error(res.statusText);
+        const data = await res.json();
+        if (data.items.length === 0) {
+          el.innerHTML = '<p class="muted">No assets yet.</p>';
+          return;
+        }
+        const nameCell = a => '<span class="receivable-name"><a href="#" class="asset-entries-btn" data-id="' + a.id + '" data-name="' + esc(a.name) + '">' + esc(a.name) + "</a>"
+          + (OWNER_ID ? "" : ' <span class="muted">(' + esc(ownerNames[a.owner_id] || a.owner_id) + ")</span>") + "</span>";
+        const realized = a => a.realized ? " · Realized " + fmtMoney(a.realized) : "";
+        const open = data.items.filter(a => !a.closed);
+        const closed = data.items.filter(a => a.closed);
+        el.innerHTML = '<p class="muted">Value ' + fmtMoney(data.total_value) + " · Cost " + fmtMoney(data.total_cost) + "</p>"
+          + '<ul class="receivable-list">'
+          + open.map(a => '<li class="receivable-item">'
+            + nameCell(a)
+            + "<strong>" + fmtMoney(a.current_value || a.cost) + "</strong>"
+            + '<span class="receivable-meta muted">' + esc(a.type) + (a.quantity ? " · Qty " + esc(a.quantity) : "")
+            + " · Cost " + fmtMoney(a.cost)
+            + (a.gain ? " · Gain " + fmtMoney(a.gain) : " · no value set")
+            + realized(a)
+            + (a.maturity_date ? (a.matured ? " · <strong>Matured " : " · <strong>Matures ") + esc(a.maturity_date) + "</strong>" : "")
+            + "</span>"
+            + '<button type="button" class="btn asset-maturity-btn" data-id="' + a.id + '" data-name="' + esc(a.name) + '" data-date="' + esc(a.maturity_date) + '">Maturity</button>'
+            + '<button type="button" class="btn asset-value-btn" data-id="' + a.id + '" data-name="' + esc(a.name) + '" data-value="' + esc(a.current_value) + '">Update value</button>'
+            + "</li>").join("")
+          + "</ul>"
+          + (closed.length === 0 ? "" : "<details><summary>Closed (" + closed.length + ")</summary>"
+            + '<ul class="receivable-list">'
+            + closed.map(a => '<li class="receivable-item">' + nameCell(a)
+              + '<span class="receivable-meta muted">' + esc(a.type) + realized(a) + "</span></li>").join("")
+            + "</ul></details>");
+      } catch (err) {
+        el.innerHTML = '<p class="muted">Could not load this section.</p>';
+      }
+    }
+
+    // Decimal string -> BigInt scaled by 10^places, so money math stays exact.
+    function scaled(s, places) {
+      const [int, dec = ""] = String(s).split(".");
+      return BigInt(int + dec.padEnd(places, "0").slice(0, places));
+    }
+
+    // Suggested cost of the units sold: cost * sold / held, rounded to cents.
+    function proportionalCost(cost, held, sold) {
+      if (!/^\d+(\.\d{1,6})?$/.test(sold) || !held) return "";
+      const h = scaled(held, 6), q = scaled(sold, 6);
+      if (h <= 0n || q <= 0n || q > h) return "";
+      const cents = String((scaled(cost, 2) * q + h / 2n) / h).padStart(3, "0");
+      return cents.slice(0, -2) + "." + cents.slice(-2);
+    }
+
+    let sellable = []; // open assets listed in the sell modal
+
+    function fillSellFields() {
+      const a = sellable.find(x => String(x.id) === fieldValue("sell-asset-id"));
+      document.getElementById("sell-held").textContent =
+        "Held: cost " + fmtMoney(a.cost) + (a.quantity ? " · units " + a.quantity : "");
+      document.getElementById("sell-quantity").value = "";
+      document.getElementById("sell-cost").value = a.cost;
+    }
+
+    async function openSellAssetModal(btn) {
+      try {
+        const res = await fetch("/assets?owner=" + encodeURIComponent(btn.dataset.owner));
+        if (!res.ok) throw new Error((await res.text()).trim() || res.statusText);
+        sellable = (await res.json()).items.filter(a => !a.closed);
+      } catch (err) {
+        alert("Could not load assets: " + err.message);
+        return;
+      }
+      if (sellable.length === 0) {
+        alert("This owner has no asset to sell.");
+        return;
+      }
+      showModal(
+        '<div class="sync-box" data-sell-id="' + esc(btn.dataset.id) + '"><h2>Sell from asset</h2>'
+        + '<div class="muted">Received ' + esc(btn.dataset.amount) + "</div>"
+        + '<label>Asset<br><select id="sell-asset-id">' + sellable.map(a => '<option value="' + a.id + '">' + esc(a.name) + "</option>").join("") + "</select></label>"
+        + '<div class="muted" id="sell-held"></div>'
+        + '<label>Units sold (optional)<br><input type="text" id="sell-quantity" inputmode="decimal" autocomplete="off"></label><br>'
+        + '<label>Cost being sold<br><input type="text" id="sell-cost" inputmode="decimal" autocomplete="off"></label>'
+        + '<div class="muted">Anything received above this cost stays as Income.</div>'
+        + '<div class="sync-actions"><button type="button" class="btn" id="asset-cancel">Cancel</button>'
+        + '<button type="button" class="btn btn-primary" id="sell-confirm">Sell</button></div></div>');
+      fillSellFields();
+    }
+
+    document.addEventListener("change", function (e) {
+      if (e.target.id === "sell-asset-id") fillSellFields();
+    });
+
+    document.addEventListener("input", function (e) {
+      if (e.target.id !== "sell-quantity") return;
+      const a = sellable.find(x => String(x.id) === fieldValue("sell-asset-id"));
+      const cost = proportionalCost(a.cost, a.quantity, e.target.value.trim());
+      if (cost) document.getElementById("sell-cost").value = cost;
+    });
+
+    async function updateAssetMaturity(btn) {
+      const date = prompt('Maturity date of "' + btn.dataset.name + '" as YYYY-MM-DD (empty clears it):', btn.dataset.date);
+      if (date === null) return;
+      try {
+        const res = await fetch("/assets/" + btn.dataset.id + "/maturity", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ maturity_date: date })
+        });
+        if (!res.ok) throw new Error((await res.text()).trim() || res.statusText);
+        loadAssets();
+      } catch (err) {
+        alert("Could not update maturity date: " + err.message);
+      }
+    }
+
+    async function openToAssetModal(btn) {
+      let items = [];
+      try {
+        const res = await fetch("/assets?owner=" + encodeURIComponent(btn.dataset.owner));
+        if (res.ok) items = (await res.json()).items;
+      } catch (err) { /* the picker still works without suggestions */ }
+
+      showModal(
+        '<div class="sync-box" data-to-asset-id="' + esc(btn.dataset.id) + '"><h2>Move to asset</h2>'
+        + '<div class="muted">Total ' + esc(btn.dataset.amount) + "</div>"
+        + '<label>Asset name<br><input type="text" id="to-asset-name" list="to-asset-list" maxlength="255" autocomplete="off"></label>'
+        + '<datalist id="to-asset-list">' + Array.from(new Set(items.map(a => a.name))).map(n => '<option value="' + esc(n) + '"></option>').join("") + "</datalist><br>"
+        + "<label>Type (for a new asset)<br>" + assetTypeSelect("to-asset-type") + "</label><br>"
+        + '<label>Units / grams / lots (optional)<br><input type="text" id="to-asset-quantity" inputmode="decimal" autocomplete="off"></label><br>'
+        + '<label>Fee to keep as expense (optional)<br><input type="text" id="to-asset-keep" inputmode="decimal" autocomplete="off"></label>'
+        + '<div class="sync-actions"><button type="button" class="btn" id="asset-cancel">Cancel</button>'
+        + '<button type="button" class="btn btn-primary" id="to-asset-confirm">Move</button></div></div>');
+      document.getElementById("to-asset-name").focus();
+    }
+
+    function openAddAssetModal() {
+      showModal(
+        '<div class="sync-box"><h2>Add asset you already own</h2>'
+        + '<div class="muted">No transaction and no balance change.</div>'
+        + '<label>Name<br><input type="text" id="asset-name" maxlength="255" autocomplete="off"></label><br>'
+        + "<label>Type<br>" + assetTypeSelect("asset-type") + "</label><br>"
+        + '<label>Cost<br><input type="text" id="asset-cost" inputmode="decimal" autocomplete="off"></label><br>'
+        + '<label>Units / grams / lots (optional)<br><input type="text" id="asset-quantity" inputmode="decimal" autocomplete="off"></label><br>'
+        + '<label>Current value (optional)<br><input type="text" id="asset-current" inputmode="decimal" autocomplete="off"></label><br>'
+        + '<label>Maturity date (optional)<br><input type="date" id="asset-maturity"></label>'
+        + '<div class="sync-actions"><button type="button" class="btn" id="asset-cancel">Cancel</button>'
+        + '<button type="button" class="btn btn-primary" id="asset-create-confirm">Add</button></div></div>');
+      document.getElementById("asset-name").focus();
+    }
+
+    async function openAssetEntriesModal(btn) {
+      try {
+        const res = await fetch("/assets/" + btn.dataset.id + "/entries");
+        if (!res.ok) throw new Error((await res.text()).trim() || res.statusText);
+        const list = await res.json();
+        showModal(
+          '<div class="sync-box"><h2>' + esc(btn.dataset.name) + "</h2>"
+          + "<table><thead><tr><th>Added</th><th>Type</th><th>Cost</th><th>Qty</th><th>Received</th><th>Profit/Loss</th><th></th></tr></thead><tbody>"
+          + list.map(e => "<tr><td>" + esc(fmtWIB(e.inserted_at)) + "</td><td>" + esc(e.kind) + (e.transaction_id ? " #" + e.transaction_id : "") + "</td><td>" + fmtMoney(e.amount) + "</td><td>" + esc(e.quantity) + "</td>"
+            + "<td>" + (e.proceeds ? fmtMoney(e.proceeds) : "") + "</td><td>" + (e.gain ? fmtMoney(e.gain) : "") + "</td>"
+            + '<td><button type="button" class="btn asset-undo-btn" data-id="' + e.id + '" data-kind="' + esc(e.kind) + '">' + (e.kind === "Opening" ? "Remove" : "Undo") + "</button></td></tr>").join("")
+          + "</tbody></table>"
+          + '<div class="sync-actions"><button type="button" class="btn btn-primary" id="asset-cancel">Close</button></div></div>');
+      } catch (err) {
+        alert("Could not load entries: " + err.message);
+      }
+    }
+
+    async function updateAssetValue(btn) {
+      const value = prompt('Current value of "' + btn.dataset.name + '" (empty clears it):', btn.dataset.value);
+      if (value === null) return;
+      try {
+        const res = await fetch("/assets/" + btn.dataset.id + "/value", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ current_value: value })
+        });
+        if (!res.ok) throw new Error((await res.text()).trim() || res.statusText);
+        loadAssets();
+      } catch (err) {
+        alert("Could not update value: " + err.message);
+      }
+    }
+
+    document.addEventListener("click", async function (e) {
+      const t = e.target;
+      const toAssetBtn = t.closest(".to-asset-btn");
+      const entriesBtn = t.closest(".asset-entries-btn");
+      const valueBtn = t.closest(".asset-value-btn");
+      const undoBtn = t.closest(".asset-undo-btn");
+      const sellBtn = t.closest(".sell-asset-btn");
+      const maturityBtn = t.closest(".asset-maturity-btn");
+
+      if (sellBtn) {
+        openSellAssetModal(sellBtn);
+      } else if (maturityBtn) {
+        updateAssetMaturity(maturityBtn);
+      } else if (t.id === "sell-confirm") {
+        const box = t.closest("[data-sell-id]");
+        try {
+          await postJSON("/transactions/" + box.dataset.sellId + "/sell-asset", {
+            asset_id: parseInt(fieldValue("sell-asset-id"), 10),
+            cost: fieldValue("sell-cost"),
+            quantity: fieldValue("sell-quantity")
+          });
+          location.reload(); // income totals changed
+        } catch (err) {
+          alert("Could not sell: " + err.message);
+        }
+      } else if (toAssetBtn) {
+        openToAssetModal(toAssetBtn);
+      } else if (entriesBtn) {
+        e.preventDefault();
+        openAssetEntriesModal(entriesBtn);
+      } else if (valueBtn) {
+        updateAssetValue(valueBtn);
+      } else if (undoBtn) {
+        const question = {
+          Buy: "Undo? The amount goes back to the original expense.",
+          Sell: "Undo this sale? The income gets its original amount back.",
+          Opening: "Remove this opening entry?"
+        }[undoBtn.dataset.kind];
+        if (!confirm(question)) return;
+        try {
+          await postJSON("/asset-entries/" + undoBtn.dataset.id + "/undo", {});
+          location.reload(); // expense totals changed
+        } catch (err) {
+          alert("Could not undo: " + err.message);
+        }
+      } else if (t.id === "add-asset-btn") {
+        openAddAssetModal();
+      } else if (t.id === "asset-cancel") {
+        closeModal();
+      } else if (t.id === "to-asset-confirm") {
+        const box = t.closest("[data-to-asset-id]");
+        try {
+          await postJSON("/transactions/" + box.dataset.toAssetId + "/to-asset", {
+            asset: fieldValue("to-asset-name"),
+            asset_type: fieldValue("to-asset-type"),
+            quantity: fieldValue("to-asset-quantity"),
+            keep_amount: fieldValue("to-asset-keep")
+          });
+          location.reload(); // expense totals changed
+        } catch (err) {
+          alert("Could not move to asset: " + err.message);
+        }
+      } else if (t.id === "asset-create-confirm") {
+        try {
+          await postJSON("/assets", {
+            owner_id: parseInt(OWNER_ID, 10),
+            name: fieldValue("asset-name"),
+            type: fieldValue("asset-type"),
+            cost: fieldValue("asset-cost"),
+            quantity: fieldValue("asset-quantity"),
+            current_value: fieldValue("asset-current"),
+            maturity_date: fieldValue("asset-maturity")
+          });
+          closeModal();
+          loadAssets();
+        } catch (err) {
+          alert("Could not add asset: " + err.message);
+        }
+      }
+    });
+
     loadReceivables();
+    loadAssets();
     loadLastSync();
   </script>
 </body>

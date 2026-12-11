@@ -1,0 +1,34 @@
+<div class="uncat">
+  <h3>Uncategorized expenses ({{len .Transactions}})</h3>
+  {{if .Transactions}}
+    <div class="uncat-scroll">
+      <table>
+        <thead>
+          <tr><th>Date</th><th>Description</th><th class="uncat-amount">Amount</th><th>Category</th><th></th></tr>
+        </thead>
+        <tbody>
+          {{range .Transactions}}
+            <tr>
+              <td class="uncat-date">{{.TradeDate.Format "02 Jan 2006"}}</td>
+              <td>
+                <div>{{.Description}}</div>
+                <div class="cell-sub">{{if .OwnerName}}{{.OwnerName}} · {{end}}{{.Account.Name}}</div>
+              </td>
+              <td class="uncat-amount">Rp. {{formatNumber .Amount}}</td>
+              <td>
+                <select class="uncat-category" data-id="{{.ID}}" aria-label="Category">
+                  <option value="">Choose…</option>
+                  {{range $.Categories}}<option value="{{.Name}}">{{.Name}}</option>{{end}}
+                </select>
+              </td>
+              <td class="uncat-status" aria-live="polite"></td>
+            </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  {{else}}
+    <p class="muted">Nothing to categorize.</p>
+  {{end}}
+  <button type="button" id="uncat-close" class="btn">Close</button>
+</div>

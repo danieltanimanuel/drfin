@@ -33,6 +33,9 @@ func (h *Handler) RegisterHandler(r *mux.Router) {
 	r.HandleFunc("/transactions/{id}/split", h.SplitTransaction).Methods("POST")
 	r.HandleFunc("/receivable-entries/{id}/undo", h.UndoSplit).Methods("POST")
 	r.HandleFunc("/receivables/{id}/repay", h.RepayReceivable).Methods("POST")
+	r.HandleFunc("/transactions/{id}/to-asset", h.MoveToAsset).Methods("POST")
+	r.HandleFunc("/asset-entries/{id}/undo", h.UndoAssetEntry).Methods("POST")
+	r.HandleFunc("/transactions/{id}/sell-asset", h.SellAsset).Methods("POST")
 }
 
 func (h *Handler) GetAllTransactions(w http.ResponseWriter, r *http.Request) {

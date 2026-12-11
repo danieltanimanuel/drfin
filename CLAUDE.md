@@ -6,7 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 drfin is a personal finance tracker built with Go. It tracks accounts and transactions and imports supported bank notifications from Gmail.
 
 ## Commands
-- Run: `go run .` (serves `localhost:8080`; PostgreSQL DSN is hard-coded in `app/db/db.go`; schema from `resources/SQL/` in order `initial_table.sql`, `initial_table_config.sql`, `populate_table.sql`).
+- After changing Go code or templates, do not run `go build`. Restart the app with `.\restart.ps1` (PowerShell): it replaces the previous `drfin-server` cmd window with a new one running `go run .`, and reports whether port 8080 came up.
+- Run: `go run .` (serves `localhost:8080`; PostgreSQL DSN is hard-coded in `app/db/db.go`; schema from `resources/SQL/` in order `initial_table.sql`, `initial_table_config.sql`, `populate_table.sql`; then `category_rule_runs.sql` for the rule run history and `assets.sql`, `assets_phase2.sql` for assets).
 - Authorize an owner's Gmail: `go run . -authorize-owner <id>` (writes `tokens/<id>.json`). Sync: `POST /scan-email[?owner=<id>]`.
 - Single package / single test: `go test ./app/gmail/ -v`, `go test ./app/accounts/ -run TestNormalizeAmount -v`.
 - Full checks: `gofmt -w <changed-go-files>`, `go test ./...`, `go vet ./...`. No DB test setup exists; SQL paths are untested.
@@ -35,7 +36,7 @@ drfin is a personal finance tracker built with Go. It tracks accounts and transa
 - Understand existing numeric types and database precision before modifying monetary calculations.
 - Avoid floating-point conversions. Do not assume `math/big.Float` is suitable for monetary arithmetic.
 - `Adjustment` (looked up by name; Expense, Income and Transfer use hardcoded IDs 1, 2, 3) is a signed delta on one account with no destination. It is handled in `CreateTransaction`, `UpdateTransaction` and `reverseBalanceForCancel`. Do not add it to `applyBalance` or `reverseBalance`.
-- `SplitTransaction` turns an Expense into a smaller Expense plus a negative Adjustment child (`parent_id` = the Expense, 0 everywhere else). `parent_id` is only used in the `transactions` module. The two amounts sum to the original, so no account balance is touched. Keep it that way.
+- `SplitTransaction` reduces an Expense and records the rest as a receivable entry; no child transaction. The two parts sum to the original, so no account balance is touched. Keep it that way. The same holds for `MoveToAsset` and `SellAsset`.
 - Trade dates are wall-clock: the forms send the typed time labelled UTC (`wallClockISO` in `dashboard.html`). Never convert with `toISOString()` or the browser's time zone.
 
 ## Testing
@@ -53,6 +54,7 @@ Read these only when relevant to the task:
 - `docs/RISKS.md` — known correctness/reliability risks (read when touching Gmail sync, parsers, or balance logic).
 - `docs/DATABASE.md` — PostgreSQL schema.
 - `docs/DASHBOARD.md` — dashboard fragments, routes, and calculation rules.
+- `docs/ASSETS.md` — assets and moving an Expense to an asset.
 - `docs/DEVELOPMENT.md` — setup, commands, and safety notes.
 - `docs/GMAIL_SETUP.md` — Gmail OAuth credential setup (only for auth/credential problems).
 - `docs/MULTI_OWNER.md` — owner model, owner-scoped tables, per-owner Gmail sync and tokens, dashboard owner selection. Read when touching accounts, transactions, Gmail sync, or dashboard queries.

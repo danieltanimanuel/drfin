@@ -1,0 +1,18 @@
+<h4>Matches ({{len .}})</h4>
+{{if .}}
+  <ul class="txn-list">
+    {{range .}}
+      <li class="rules-match" data-id="{{.Transaction.ID}}" data-category-id="{{.CategoryID}}">
+        <div class="txn-main">
+          <div>{{.Transaction.Description}}</div>
+          <div class="cell-sub">{{.Transaction.TradeDate.Format "02 Jan 2006"}} &middot; {{.Transaction.Account.Name}}</div>
+        </div>
+        <span class="pill">{{.Category}}</span>
+        <span class="txn-amount">Rp. {{formatNumber .Transaction.Amount}}</span>
+      </li>
+    {{end}}
+  </ul>
+  <button type="button" id="rules-apply-btn" class="btn btn-primary">Apply</button>
+{{else}}
+  <p class="muted">No Unknown expense matches an active description rule.</p>
+{{end}}

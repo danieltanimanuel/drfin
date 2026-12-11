@@ -16,6 +16,7 @@ The application uses PostgreSQL through `database/sql` and `github.com/lib/pq`. 
 | `owned_account` | Account labels/numbers used by older logic/data | `account_label`, `account_number`. Not referenced by the current code; unchanged by multi-owner |
 | `users` | Owner registry (see `docs/MULTI_OWNER.md`) | `id`, `email` (unique), `name`, `bank_holder_name` |
 | `users_token` | Token table in config SQL | Unused; its `varchar(50)` columns cannot hold OAuth tokens. Tokens live in `tokens/<owner_id>.json` |
+| `category_rule_runs`, `category_rule_run_items` | History of rules applied to existing transactions (`category_rule_runs.sql`) | run time, `owner_id` (null = all), count; items are copies of the changed transactions |
 
 ## Relationships
 

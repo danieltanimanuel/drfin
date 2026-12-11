@@ -12,6 +12,7 @@ type EditTransactionView struct {
     Categories  []categories.Category
     Accounts    []accounts.AccountDTO
     TransactionTypes []transactiontypes.TransactionType
+    OwnerID int // owner of the transaction's account
 }
 
 type CreateTransactionView struct {

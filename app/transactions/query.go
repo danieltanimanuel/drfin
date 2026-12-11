@@ -1,6 +1,26 @@
 package transactions
 
 const (
+	queryInsertRuleRun = `INSERT INTO category_rule_runs (owner_id) VALUES ($1) RETURNING id`
+
+	// Copies the row after its category was changed.
+	queryInsertRuleRunItem = `
+		INSERT INTO category_rule_run_items (run_id, transaction_id, trade_date, description, account_name, amount, category_name)
+		SELECT $1, t.id, t.trade_date, COALESCE(t.description, ''), a.name, t.amount, c.name
+		FROM transactions t
+		JOIN accounts a ON a.id = t.account_id
+		JOIN categories c ON c.id = t.category_id
+		WHERE t.id = $2`
+
+	queryFinishRuleRun = `UPDATE category_rule_runs SET updated_count = $2 WHERE id = $1`
+
+	// Touches only the category, and only while the row is still an Unknown Expense.
+	queryCategorizeUnknown = `
+		UPDATE transactions
+		SET category_id = $2, last_updated_at = NOW()
+		WHERE id = $1 AND type_id = 1 AND status <> 'Cancelled'
+		  AND category_id IN (SELECT id FROM categories WHERE name = 'Unknown')`
+
 	queryGetAllTransaction = `
         SELECT 
             t.id, t.parent_id, t.trade_date, t.type_id, t.category_id, t.account_id, 
@@ -9,7 +29,8 @@ const (
             c.name, 
 			tt.name,
 			a.name,
-			ad.name
+			ad.name,
+			COALESCE((SELECT s.name FROM asset_entries e JOIN assets s ON s.id = e.asset_id WHERE e.transaction_id = t.id), '')
         FROM 
             transactions t
         LEFT JOIN 
@@ -70,9 +91,28 @@ const (
 		SET status = 'Cancelled', last_updated_at = NOW()
 		WHERE id = $1 AND status <> 'Cancelled'`
 
+	// Card reversal: the Expense (type 1) of this amount from the last 30 days.
+	// Same merchant first, then the latest. Split Expenses cannot be cancelled, so skip them.
+	queryFindReversalTarget = `
+		SELECT t.id FROM transactions t
+		WHERE t.account_id = $1 AND t.type_id = 1 AND t.status <> 'Cancelled'
+		  AND t.amount = $2::numeric
+		  AND t.trade_date::date BETWEEN $3::date - 30 AND $3::date
+		  AND NOT EXISTS (SELECT 1 FROM receivable_entries e WHERE e.transaction_id = t.id)
+		  AND NOT EXISTS (SELECT 1 FROM asset_entries x WHERE x.transaction_id = t.id)
+		ORDER BY (LOWER(TRIM(t.description)) = LOWER(TRIM($4))) DESC NULLS LAST,
+		         t.trade_date DESC, t.id DESC
+		LIMIT 1`
+
     // Split path: runs while the row is locked by GetTransactionForUpdateTx.
 	queryUpdateTransactionAmount = `
 		UPDATE transactions
 		SET amount = $2::numeric, last_updated_at = NOW()
+		WHERE id = $1 AND status <> 'Cancelled'`
+
+	// Asset path: Expense <-> Adjustment, same row lock as above.
+	queryUpdateTransactionTypeAmount = `
+		UPDATE transactions
+		SET type_id = $2, amount = $3::numeric, account_dest_id = NULL, last_updated_at = NOW()
 		WHERE id = $1 AND status <> 'Cancelled'`
 )

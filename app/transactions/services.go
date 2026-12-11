@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"drfin/app/accounts"
+	"drfin/app/assets"
 	"drfin/app/categories"
 	"drfin/app/receivables"
 	"drfin/app/shared/logdr"
@@ -22,6 +23,7 @@ type Service struct {
 	TransactionTypeRepo *transactiontypes.Repository
 	CategoryRepo        *categories.Repository
 	ReceivableRepo      *receivables.Repository
+	AssetRepo           *assets.Repository
 }
 
 const (
@@ -30,13 +32,14 @@ const (
 	maxAdjustmentNoteLen   = 500
 )
 
-func NewService(repository *Repository, accountRepo *accounts.Repository, transactionTypeRepo *transactiontypes.Repository, categoryRepo *categories.Repository, receivableRepo *receivables.Repository) *Service {
+func NewService(repository *Repository, accountRepo *accounts.Repository, transactionTypeRepo *transactiontypes.Repository, categoryRepo *categories.Repository, receivableRepo *receivables.Repository, assetRepo *assets.Repository) *Service {
 	return &Service{
 		Repository:          repository,
 		AccountRepo:         accountRepo,
 		TransactionTypeRepo: transactionTypeRepo,
 		CategoryRepo:        categoryRepo,
 		ReceivableRepo:      receivableRepo,
+		AssetRepo:           assetRepo,
 	}
 }
 
@@ -114,6 +117,16 @@ func (s *Service) GetTransactionByIDDTO(ctx context.Context, id int) (*Transacti
 	return transaction, nil
 }
 
+// CategoryChange sets the category of one Unknown Expense.
+type CategoryChange struct {
+	TransactionID int `json:"id"`
+	CategoryID    int `json:"category_id"`
+}
+
+func (s *Service) CategorizeUnknown(ctx context.Context, ownerID *int, changes []CategoryChange) (int, int, error) {
+	return s.Repository.CategorizeUnknown(ctx, ownerID, changes)
+}
+
 func (s *Service) GetExpenseCategoryAggregates(
 	ctx context.Context,
 	startDate time.Time,
@@ -173,7 +186,11 @@ func (s *Service) CreateTransaction(ctx context.Context, t CreateTransactionDTO)
 	if txErr != nil {
 		return Transaction{}, fmt.Errorf("could not inquiry transaction types due to error : %v", txErr)
 	}
-	category, txErr := s.CategoryRepo.GetCategoryByName(t.Category)
+	categoryName := t.Category
+	if transactiontype.Name == adjustmentTypeName { // category_id is NOT NULL: placeholder, never shown
+		categoryName = adjustmentCategoryName
+	}
+	category, txErr := s.CategoryRepo.GetCategoryByName(categoryName)
 	if txErr != nil {
 		return Transaction{}, fmt.Errorf("could not inquiry category due to error : %v", txErr)
 	}
@@ -454,7 +471,7 @@ func (s *Service) UpdateTransaction(ctx context.Context, id int, dto UpdateTrans
 		dbDTO.AccountDestID = &acc.ID
 	}
 
-	if dto.Category != nil {
+	if dto.Category != nil && !isAdjustment {
 		cat, err := s.CategoryRepo.GetCategoryByName(*dto.Category)
 		if err != nil {
 			txErr = err
@@ -479,6 +496,20 @@ func (s *Service) UpdateTransaction(ctx context.Context, id int, dto UpdateTrans
 			(dbDTO.AccountID != nil && *dbDTO.AccountID != oldTx.AccountID) ||
 			(dbDTO.TypeID != nil && *dbDTO.TypeID != oldTx.TypeID)) {
 		txErr = fmt.Errorf("%w: undo the split before changing its amount, account or type", ErrHasReceivable)
+		return Transaction{}, txErr
+	}
+
+	// Same rule for a transaction moved to an asset: the asset entry holds part of its amount.
+	hasAsset, err := s.AssetRepo.HasEntryForTransactionTx(ctx, tx, id)
+	if err != nil {
+		txErr = err
+		return Transaction{}, txErr
+	}
+	if hasAsset &&
+		((dbDTO.Amount != nil && dbDTO.Amount.Text('f', 2) != oldTx.Amount.Text('f', 2)) ||
+			(dbDTO.AccountID != nil && *dbDTO.AccountID != oldTx.AccountID) ||
+			(dbDTO.TypeID != nil && *dbDTO.TypeID != oldTx.TypeID)) {
+		txErr = fmt.Errorf("%w: undo it from the asset before changing its amount, account or type", ErrHasAsset)
 		return Transaction{}, txErr
 	}
 
@@ -552,6 +583,15 @@ func (s *Service) UpdateTransaction(ctx context.Context, id int, dto UpdateTrans
 	return updatedTx, nil
 }
 
+// FindReversalTarget returns the id of the Expense a card reversal refers to, or 0 when none.
+func (s *Service) FindReversalTarget(ctx context.Context, ownerID int, accountName string, amount *big.Float, reversalDate time.Time, description string) (int, error) {
+	account, err := s.AccountRepo.GetAccountByName(accountName, ownerID)
+	if err != nil {
+		return 0, err
+	}
+	return s.Repository.FindReversalTarget(ctx, account.ID, amount.Text('f', 2), reversalDate.Format("2006-01-02"), description)
+}
+
 // CancelTransaction soft-deletes a transaction: it reverses the balance effect
 // and sets the status to Cancelled, all in one SQL transaction. A cancelled
 // transaction cannot be cancelled again, edited, or restored.
@@ -577,6 +617,14 @@ func (s *Service) CancelTransaction(ctx context.Context, id int) error {
 	}
 	if linked {
 		return fmt.Errorf("%w: a split Expense must be undone first, and a repayment cannot be cancelled", ErrHasReceivable)
+	}
+
+	hasAsset, err := s.AssetRepo.HasEntryForTransactionTx(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if hasAsset {
+		return fmt.Errorf("%w: undo it from the asset first", ErrHasAsset)
 	}
 
 	if err := s.reverseBalanceForCancel(tx, *t); err != nil {

@@ -9,6 +9,7 @@ Read the "Start" files first and open "Also" only if needed. Paths are under `ap
 | Adjustment / adjust balance | `transactions/services.go` `AdjustAccountBalance` | `transactions/handlers.go` (route lives here) | — |
 | Split / undo split | `transactions/services.go` `SplitTransaction`, `UndoSplit` | `transactions/repository.go` | — |
 | Receivables (WIP, uncommitted) | `receivables/` | `transactions/services.go` `RepayReceivable`, `accounts/service.go` `CreateReceivable`, `resources/SQL/receivables.sql` | — |
+| Assets / move to asset | `assets/`, `transactions/assets.go` | `resources/SQL/assets.sql`, `dashboard.html` | ASSETS |
 | Transaction list/filter query | `transactions/query.go` | `transactions/repository.go` | DASHBOARD |
 | Money parsing / amount format | `accounts/money.go` `NormalizeAmount` | — | — |
 | Accounts CRUD / validation | `accounts/service.go` | `accounts/repository.go`, `accountgroups/` | DATABASE |
@@ -16,7 +17,9 @@ Read the "Start" files first and open "Also" only if needed. Paths are under `ap
 | Gmail sync flow / checkpoint | `gmail/services.go` `syncMail`, `processMessage`, `failMessage` | `gmail/sync_owner.go`, `lastemail/`, `processedgmail/` | RISKS, MULTI_OWNER |
 | New bank email / parser bug | `gmail/extractor.go`, `gmail/parse.go` | bank file: `bca.go`, `bca_pocket.go`, `blu.go`, `credit_card_bca.go`; sample in `resources/sample_html/` | RISKS |
 | Gmail → transaction save | `gmail/save.go` `saveTransaction` | `gmail/services.go` `createTransactionFromGmail` | — |
+| Category list popup (add / rename) | `categories/service.go` | `categories/handlers.go`, `dashboard/category_config.go` | DASHBOARD |
 | Auto-categorization rules | `categoryrules/matcher.go` `Match` | `gmail/categorize.go`, `resources/SQL/category_rules.sql` | — |
+| Rule config popup / run on existing | `categoryrules/service.go` | `categoryrules/handlers.go`, `dashboard/category_rules.go`, `transactions/repository.go` `CategorizeUnknown` | DASHBOARD |
 | Gmail auth / token | `gmail/auth.go` | `main.go` (`-authorize-owner`) | GMAIL_SETUP |
 | Sync progress / scan endpoint | `gmail/handlers.go`, `gmail/progress.go` | — | — |
 | Dashboard page / fragment | `dashboard/handlers.go` | `dashboard/templates/<grid>.html`, `dashboard/*_view.go` | DASHBOARD |

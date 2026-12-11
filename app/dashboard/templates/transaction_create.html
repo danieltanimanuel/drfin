@@ -13,14 +13,16 @@
     <option value="Adjustment">Adjustment</option>
   </select>
 
-  <label>Category</label>
-  <select name="category">
-    {{ range .Categories }}
-      <option value="{{ .Name }}">
-        {{ .Name }}
-      </option>
-    {{ end }}
-  </select>
+  <div id="category-container">
+    <label>Category</label>
+    <select name="category">
+      {{ range .Categories }}
+        <option value="{{ .Name }}">
+          {{ .Name }}
+        </option>
+      {{ end }}
+    </select>
+  </div>
 
   <label>Account</label>
   <select name="account">
@@ -56,15 +58,3 @@
   </button>
 
 </form>
-
-<script>
-  document.addEventListener("change", function (e) {
-      if (e.target.id !== "txn-type") {
-        return;
-      }
-      const wrapper = document.getElementById("dest-account-wrapper");
-      if (wrapper) {
-        wrapper.style.display = e.target.value === "Transfer" ? "block" : "none";
-      }
-    });
-</script>

@@ -1,3 +1,11 @@
+{{if .Categories}}
+<label class="category-filter">Category
+  <select id="category-filter">
+    <option value="">All categories</option>
+    {{range .Categories}}<option value="{{.Name}}"{{if eq .Name $.Category}} selected{{end}}>{{.Name}} ({{.Count}})</option>{{end}}
+  </select>
+</label>
+{{end}}
 {{if .Chips}}
 <div class="day-pager">
   <button type="button" class="pager-btn" data-day="{{.NewerDay}}"{{if not .NewerDay}} disabled{{end}} title="Newer day">‹</button>
@@ -51,7 +59,7 @@
                   {{.Type.Name}}
                 </span>
                 {{if eq .Status "Cancelled"}}<span class="status-badge status-cancelled">Cancelled</span>{{end}}
-                {{if ne .Type.Name "Transfer"}}
+                {{if and (ne .Type.Name "Transfer") (ne .Type.Name "Adjustment")}}
                   <div class="cell-sub">
                     <span class="category-badge {{if eq .Category.Name "Unknown"}}category-unknown{{else}}category-known{{end}}">{{.Category.Name}}</span>
                   </div>
@@ -60,7 +68,7 @@
 
               <td class="text-left">
                 <div class="cell-main" title="{{.Description}}">{{.Description}}</div>
-                <div class="cell-sub">{{if .OwnerName}}{{.OwnerName}} · {{end}}{{.Account.Name}}{{if .AccountDest}} → {{.AccountDest.Name}}{{end}}</div>
+                <div class="cell-sub">{{if .OwnerName}}{{.OwnerName}} · {{end}}{{.Account.Name}}{{if .AccountDest}} → {{.AccountDest.Name}}{{end}}{{if .AssetName}} · Asset: {{.AssetName}}{{end}}</div>
               </td>
 
               <td class="text-right {{if eq .Type.Name "Expense"}}expense{{else if eq .Type.Name "Transfer"}}transfer{{else}}income{{end}}">
@@ -96,6 +104,6 @@
 
     </div>
   {{else}}
-    <p class="muted">No transactions in this month.</p>
+    <p class="muted">No transactions in this month{{if .Category}} for this category{{end}}.</p>
   {{end}}
 </div>

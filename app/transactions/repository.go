@@ -58,6 +58,7 @@ func (r *Repository) GetAllTransactions(ctx context.Context, ownerID *int) ([]Tr
 			&transaction.Type.Name,
 			&transaction.Account.Name,
 			&accountDestName,
+			&transaction.AssetName,
 		); err != nil {
 			log.Printf("Error scanning row: %v", err)
 			return nil, fmt.Errorf("could not scan row: %w", err)
@@ -199,6 +200,20 @@ func (r *Repository) GetTransactionByIDDTO(
 	}
 
 	return &transaction, nil
+}
+
+// FindReversalTarget returns the id of the matching Expense, or 0 when there is none.
+// date is "YYYY-MM-DD".
+func (r *Repository) FindReversalTarget(ctx context.Context, accountID int, amount, date, description string) (int, error) {
+	var id int
+	err := r.db.QueryRowContext(ctx, queryFindReversalTarget, accountID, amount, date, description).Scan(&id)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("could not search reversed transaction: %w", err)
+	}
+	return id, nil
 }
 
 //
@@ -476,6 +491,66 @@ func (r *Repository) SetAmountTx(ctx context.Context, tx *sql.Tx, id int, amount
 		return ErrTransactionCancelled
 	}
 	return nil
+}
+
+// SetTypeAndAmountTx changes the type and signed amount and clears the destination account.
+func (r *Repository) SetTypeAndAmountTx(ctx context.Context, tx *sql.Tx, id, typeID int, amount string) error {
+	res, err := tx.ExecContext(ctx, queryUpdateTransactionTypeAmount, id, typeID, amount)
+	if err != nil {
+		return fmt.Errorf("could not update type and amount: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("could not confirm type update: %w", err)
+	}
+	if n != 1 {
+		return ErrTransactionCancelled
+	}
+	return nil
+}
+
+// CategorizeUnknown applies all changes and logs them as one rule run, in a single
+// database transaction. It returns the run ID (0 when nothing changed) and how many
+// rows changed. Balances, amounts and status are not touched.
+func (r *Repository) CategorizeUnknown(ctx context.Context, ownerID *int, changes []CategoryChange) (int, int, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer tx.Rollback()
+
+	runID, updated := 0, 0
+	for _, c := range changes {
+		res, err := tx.ExecContext(ctx, queryCategorizeUnknown, c.TransactionID, c.CategoryID)
+		if err != nil {
+			return 0, 0, fmt.Errorf("could not categorize transaction %d: %w", c.TransactionID, err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return 0, 0, err
+		}
+		if n == 0 {
+			continue // no longer an Unknown Expense
+		}
+		if runID == 0 {
+			if err := tx.QueryRowContext(ctx, queryInsertRuleRun, ownerID).Scan(&runID); err != nil {
+				return 0, 0, fmt.Errorf("could not log rule run: %w", err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, queryInsertRuleRunItem, runID, c.TransactionID); err != nil {
+			return 0, 0, fmt.Errorf("could not log transaction %d: %w", c.TransactionID, err)
+		}
+		updated++
+	}
+	if runID != 0 {
+		if _, err := tx.ExecContext(ctx, queryFinishRuleRun, runID, updated); err != nil {
+			return 0, 0, fmt.Errorf("could not log rule run: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, 0, err
+	}
+	return runID, updated, nil
 }
 
 func (r *Repository) GetCategoryAggregatesByType(

@@ -28,7 +28,7 @@ func (r *Repository) List(ctx context.Context, ownerID *int) ([]Summary, error) 
 			COALESCE(SUM(e.amount), 0)::text
 		FROM receivables r
 		LEFT JOIN receivable_entries e ON e.receivable_id = r.id
-		WHERE ($1::int IS NULL OR r.owner_id = $1) AND 
+		WHERE ($1::int IS NULL OR r.owner_id = $1)
 		GROUP BY r.id
 		ORDER BY COALESCE(SUM(e.amount), 0) DESC, r.name, r.id`, ownerID)
 	if err != nil {

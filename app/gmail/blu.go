@@ -121,7 +121,7 @@ func (s *Service) handleTransaksiBlu(ctx context.Context, data *GmailExtractedDa
 			Source:      "Email",
 		}
 		return s.saveTransaction(ctx, data, dto)
-	case "BI-FAST":
+	case "BI-FAST", "Antar blu":
 		amount, ok := ParseAmount(mapData["Total"], EmailTitleTransaksiBlu)
 		if !ok {
 			return fmt.Errorf("%f invalid number format", amount)
@@ -129,6 +129,13 @@ func (s *Service) handleTransaksiBlu(ctx context.Context, data *GmailExtractedDa
 		accountName := ""
 		if account != nil {
 			accountName = account.Name
+		}
+		description := mapData["Beneficiary Full"]
+		if mapData["Tipe Transaksi"] == "Antar blu" {
+			if mapData["Beneficiary Name"] == "" || mapData["Beneficiary"] == "" {
+				return fmt.Errorf("destination account not found in email")
+			}
+			description = "Transfer to " + mapData["Beneficiary Name"]
 		}
 		destOwnerID := 0 // 0 = same owner as the sender
 		if account == nil && mapData["Beneficiary"] != "" {
@@ -150,7 +157,7 @@ func (s *Service) handleTransaksiBlu(ctx context.Context, data *GmailExtractedDa
 			AccountDest:        accountName,
 			AccountDestOwnerID: destOwnerID,
 			Amount:             amount,
-			Description:        mapData["Beneficiary Full"],
+			Description:        description,
 			Status:             "Waiting",
 			Source:             "Email",
 		}

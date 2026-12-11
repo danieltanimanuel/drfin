@@ -1,0 +1,27 @@
+<div class="category-config">
+  <h3>Categories</h3>
+  <p class="muted">Shared by all owners.</p>
+
+  <div class="category-row category-new" data-id="0">
+    <input type="text" name="name" maxlength="50" aria-label="New category name" placeholder="New category name" />
+    <button type="button" class="btn btn-primary category-save">Add</button>
+  </div>
+  <p id="category-status" class="muted" aria-live="polite"></p>
+
+  <div class="category-tiles">
+    {{range .}}
+      <div class="category-row category-tile" data-id="{{.ID}}">
+        <input type="text" name="name" value="{{.Name}}" maxlength="50" aria-label="Category name"{{if eq .Name "Unknown"}} readonly{{end}} />
+        {{if eq .Name "Unknown"}}
+          <span class="pill pill-muted" title="Used by the system and cannot be renamed">System</span>
+        {{else}}
+          <button type="button" class="btn btn-primary category-save">Save</button>
+        {{end}}
+      </div>
+    {{end}}
+  </div>
+
+  <div class="popup-foot">
+    <button type="button" id="category-close" class="btn">Close</button>
+  </div>
+</div>

@@ -3,7 +3,9 @@
 <div class="txn-summary">
     <p><strong>Description:</strong> {{.Transaction.Description}}</p>
     <p><strong>Amount:</strong> Rp. {{formatNumber .Transaction.Amount}}</p>
-    <p><strong>Category:</strong> {{.Transaction.Category.Name}}</p>
+    {{if ne .Transaction.Type.Name "Adjustment"}}
+        <p><strong>Category:</strong> {{.Transaction.Category.Name}}</p>
+    {{end}}
     <p><strong>Account:</strong> {{.Transaction.Account.Name}}</p>
 
     {{if .Transaction.AccountDest}}
@@ -16,6 +18,13 @@
     <p><strong>Type:</strong> {{.Transaction.Type.Name}}</p>
     <p><strong>Date:</strong> {{formatDate .Transaction.TradeDate}}</p>
 </div>
+
+{{if and (eq .Transaction.Type.Name "Expense") (ne .Transaction.Status "Cancelled")}}
+    <button type="button" class="btn to-asset-btn" data-id="{{.Transaction.ID}}" data-owner="{{.OwnerID}}" data-amount="{{.Transaction.AmountPlain}}">Move to asset</button>
+{{end}}
+{{if and (eq .Transaction.Type.Name "Income") (ne .Transaction.Status "Cancelled")}}
+    <button type="button" class="btn sell-asset-btn" data-id="{{.Transaction.ID}}" data-owner="{{.OwnerID}}" data-amount="{{.Transaction.AmountPlain}}">Sell from asset</button>
+{{end}}
 
 <hr/>
 
@@ -100,21 +109,25 @@
 
     <br/><br/>
 
-    <label>Category</label>
+    <div id="category-container"{{if eq .Transaction.Type.Name "Adjustment"}} style="display:none;"{{end}}>
 
-    <select name="category">
+        <label>Category</label>
 
-        {{range .Categories}}
-            <option
-                value="{{.Name}}"
-                {{if eq .ID $.Transaction.Category.ID}}selected{{end}}>
-                {{.Name}}
-            </option>
-        {{end}}
+        <select name="category">
 
-    </select>
+            {{range .Categories}}
+                <option
+                    value="{{.Name}}"
+                    {{if eq .ID $.Transaction.Category.ID}}selected{{end}}>
+                    {{.Name}}
+                </option>
+            {{end}}
 
-    <br/><br/>
+        </select>
+
+        <br/><br/>
+
+    </div>
 
     <label>Trade Date</label>
     <input type="datetime-local" name="trade_date" value="{{.Transaction.TradeDate.Format "2006-01-02T15:04"}}" /> <!-- UPDATED -->

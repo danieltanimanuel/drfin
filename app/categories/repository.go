@@ -77,7 +77,7 @@ func (r *Repository) GetCategoryByName(name string) (*Category, error) {
 // CreateCategory inserts a new category into the database.
 func (r *Repository) CreateCategory(c Category) (Category, error) {
 	var categoryID int
-	err := r.db.QueryRow(`INSERT INTO categories (name) VALUES ($1) RETURNING id`,
+	err := r.db.QueryRow(`INSERT INTO categories (name, inserted_at) VALUES ($1, NOW()) RETURNING id`,
 		c.Name).Scan(&categoryID)
 	if err != nil {
 		log.Printf("Error inserting category: %v", err)

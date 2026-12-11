@@ -1,0 +1,13 @@
+<h4>{{.Title}} ({{len .Items}})</h4>
+<ul class="txn-list">
+  {{range .Items}}
+    <li>
+      <div class="txn-main">
+        <div>{{.Description}}</div>
+        <div class="cell-sub">{{.TradeDate.Format "02 Jan 2006"}} &middot; {{.Account}}</div>
+      </div>
+      <span class="pill">{{.Category}}</span>
+      <span class="txn-amount">Rp. {{formatNumber .Amount}}</span>
+    </li>
+  {{end}}
+</ul>

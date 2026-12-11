@@ -82,7 +82,7 @@ func decodeMessageBody(part *gmail.MessagePart) (string, error) {
 // parseHTMLTables parses and prints table data from HTML content.
 func parseHTMLTables(htmlContent string, format EmailTitle, holderName string) ([]GmailDetailTransaction, error) {
 	switch format {
-	case EmailTitleCreditCardBCA:
+	case EmailTitleCreditCardBCA, EmailTitleCreditCardBCAReversal:
 		return parseCCBCAXML(htmlContent)
 	case EmailTitleTransaksiBlu:
 		return parseBLUXML(htmlContent, holderName)
@@ -200,6 +200,10 @@ func parseBLUXML(htmlContent string, holderName string) ([]GmailDetailTransactio
 				// Step 4: Extract text and clean it
 				logdr.Info(info1.Text())
 				logdr.Info(info2.Text())
+				detailTransactions = append(detailTransactions, GmailDetailTransaction{
+					Key:   "Beneficiary Name",
+					Value: strings.TrimSpace(info1.Text()),
+				})
 				detailTransactions = append(detailTransactions, GmailDetailTransaction{
 					Key:   "Beneficiary Full",
 					Value: info1.Text() + " " + info2.Text(),

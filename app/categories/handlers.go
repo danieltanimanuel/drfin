@@ -2,6 +2,7 @@ package categories
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"strconv"
@@ -71,7 +72,7 @@ func (h *Handler) CreateCategory(w http.ResponseWriter, r *http.Request) {
 	// Call the service to create a new category
 	createdCategory, err := h.service.CreateCategory(category)
 	if err != nil {
-		http.Error(w, "Failed to create category", http.StatusInternalServerError)
+		writeSaveError(w, err, "Failed to create category")
 		log.Printf("Error creating category: %v", err)
 		return
 	}
@@ -85,6 +86,20 @@ func (h *Handler) CreateCategory(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewEncoder(w).Encode(response); err != nil {
 		http.Error(w, "Failed to encode response", http.StatusInternalServerError)
 		log.Printf("Error encoding response: %v", err)
+	}
+}
+
+// writeSaveError sends validation errors as they are, so the popup can show them.
+func writeSaveError(w http.ResponseWriter, err error, fallback string) {
+	switch {
+	case errors.Is(err, ErrInvalidName), errors.Is(err, ErrReservedName):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	case errors.Is(err, ErrDuplicateName):
+		http.Error(w, err.Error(), http.StatusConflict)
+	case errors.Is(err, ErrNotFound):
+		http.Error(w, err.Error(), http.StatusNotFound)
+	default:
+		http.Error(w, fallback, http.StatusInternalServerError)
 	}
 }
 
@@ -148,7 +163,7 @@ func (h *Handler) UpdateCategory(w http.ResponseWriter, r *http.Request) {
 	// Call the service to update the category
 	updatedCategory, err := h.service.UpdateCategory(idInt, category)
 	if err != nil {
-		http.Error(w, "Failed to update category", http.StatusInternalServerError)
+		writeSaveError(w, err, "Failed to update category")
 		log.Printf("Error updating category: %v", err)
 		return
 	}

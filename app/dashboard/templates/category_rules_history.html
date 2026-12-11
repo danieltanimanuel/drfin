@@ -1,0 +1,17 @@
+{{if .}}
+  <ul class="txn-list">
+    {{range .}}
+      <li>
+        <div class="txn-main">
+          <div>{{.RunAt.Format "02 Jan 2006 15:04"}}</div>
+          <div class="cell-sub">Owner: {{.Owner}}</div>
+        </div>
+        <span class="pill pill-muted">{{.Updated}} updated</span>
+        <button type="button" class="btn rules-run-btn" data-id="{{.ID}}">View</button>
+      </li>
+    {{end}}
+  </ul>
+  <div id="rules-run-detail"></div>
+{{else}}
+  <p class="muted">No runs yet.</p>
+{{end}}

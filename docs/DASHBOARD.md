@@ -12,6 +12,7 @@
 | Expense Breakdown | `categories-grid` | `/dashboard/categories?from=&to=` | `categories_grid.html` | `GetExpenseCategoryAggregates` |
 | Recent Transactions | `recent-grid` | `/dashboard/recent` | `recent_grid.html` | `GetAllTransactions`, flattened (latest 8, cancelled excluded) |
 | All Transactions | `transactions-grid` | `/dashboard/transactions` | `transactions_grid.html` | `GetAllTransactions` |
+| Categorize popup | `modal-content` | `/dashboard/uncategorized` | `uncategorized_list.html` | `GetAllTransactions`, Expenses with category `Unknown`, all months; saves with `PATCH /transactions/{id}` |
 | Add Account modal | `modal-content` | `/dashboard/accounts/new` | `account_create.html` | Static form |
 
 `/dashboard/pie` still exists but the dashboard no longer uses it.
@@ -52,6 +53,18 @@ Blocks are never added together. Available credit on a Credit account = `credit_
 - Adjustment amounts are stored as signed deltas and displayed as sign plus magnitude.
 - A destination account is shown only for Transfers (other types may store one that balance logic ignores).
 - Category is hidden for Transfers and Adjustments.
+
+## Category filter
+
+The Transactions list has a category dropdown (`/dashboard/transactions?category=<name>`). It filters the selected month only, shows all matching days by default, recomputes the day totals from the matches and hides Transfers and Adjustments. Other sections are not filtered. Untested.
+
+## Categories popup
+
+Sidebar → Config → Categories (`GET /dashboard/category-config`; add/rename go to `POST /categories`, `PUT /categories/{id}`). `Unknown` cannot be renamed; the popup has no delete. Untested.
+
+## Category rules popup
+
+Sidebar → Config → Category rules (`GET /dashboard/category-rules`; writes go to `/category-rules`). "Run on Unknown expenses" previews, then applies, matches for non-cancelled Unknown Expenses of the selected owner across all months. Only `description` rules can match stored transactions. Applying changes the category only, never balances, and logs the run (shown as a summary and under Run history) in the same database transaction. Untested.
 
 ## Known limitations
 

@@ -9,9 +9,10 @@ import (
 )
 
 type Rule struct {
-	Category string // category name, resolved by JOIN
+	CategoryID           int
+	Category             string // category name, resolved by JOIN
 	Field, Type, Pattern string
-	Priority int
+	Priority             int
 }
 
 // Keys holds the values a parser can supply; empty means "not available".
@@ -45,7 +46,7 @@ func compact(s string) string { return strings.ReplaceAll(Normalize(s), " ", "")
 
 func (r *Repository) LoadActive(ctx context.Context) ([]Rule, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT c.name, cr.match_field, cr.match_type, cr.pattern, cr.priority
+		SELECT c.id, c.name, cr.match_field, cr.match_type, cr.pattern, cr.priority
 		FROM category_rules cr JOIN categories c ON c.id = cr.category_id
 		WHERE cr.active`)
 	if err != nil {
@@ -55,7 +56,7 @@ func (r *Repository) LoadActive(ctx context.Context) ([]Rule, error) {
 	var rules []Rule
 	for rows.Next() {
 		var r Rule
-		if err := rows.Scan(&r.Category, &r.Field, &r.Type, &r.Pattern, &r.Priority); err != nil {
+		if err := rows.Scan(&r.CategoryID, &r.Category, &r.Field, &r.Type, &r.Pattern, &r.Priority); err != nil {
 			return nil, err
 		}
 		if r.Field == "description" {
@@ -68,7 +69,7 @@ func (r *Repository) LoadActive(ctx context.Context) ([]Rule, error) {
 	return rules, rows.Err()
 }
 
-// Match returns the category ID of the best rule, or ok=false when nothing matches.
+// Match returns the category name of the best rule, or ok=false when nothing matches.
 // Order: merchant_pan, then dest_account, then description; within a field,
 // higher priority first, then longer pattern.
 func Match(rules []Rule, k Keys) (string, bool) {

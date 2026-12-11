@@ -4,6 +4,7 @@ import (
 	"context"
 	"drfin/app/accounts"
 	"drfin/app/categories"
+	"drfin/app/categoryrules"
 	"drfin/app/owners"
 	"drfin/app/transactions"
 	"drfin/app/transactiontypes"
@@ -26,6 +27,7 @@ type Handler struct {
 	categoryService    *categories.Service
 	transactionTypeService *transactiontypes.Service
 	ownerRepository    *owners.Repository
+	categoryRuleService *categoryrules.Service
 	renderer           Renderer
 }
 
@@ -39,6 +41,7 @@ func NewHandler(
     categoryService *categories.Service,
     transactionTypeService *transactiontypes.Service,
 	ownerRepository    *owners.Repository,
+	categoryRuleService *categoryrules.Service,
     r Renderer,
 ) *Handler {
     return &Handler{
@@ -47,6 +50,7 @@ func NewHandler(
         categoryService:         categoryService,
         transactionTypeService: transactionTypeService,
 		ownerRepository:        ownerRepository,
+		categoryRuleService:    categoryRuleService,
         renderer:                r,
     }
 }
@@ -64,6 +68,12 @@ func (h *Handler) RegisterHandler(router *mux.Router) {
 	router.HandleFunc("/dashboard/categories", h.GetExpenseCategoryAggregates)
 	router.HandleFunc("/dashboard/categories/{id}/budget", h.SetCategoryBudget).Methods("PUT")
 	router.HandleFunc("/dashboard/transactions", h.TransactionsGrid)
+	router.HandleFunc("/dashboard/uncategorized", h.UncategorizedList).Methods("GET")
+	router.HandleFunc("/dashboard/category-config", h.CategoryConfig).Methods("GET")
+	router.HandleFunc("/dashboard/category-rules", h.CategoryRules).Methods("GET")
+	router.HandleFunc("/dashboard/category-rules/preview", h.CategoryRulesPreview).Methods("GET")
+	router.HandleFunc("/dashboard/category-rules/runs", h.CategoryRulesHistory).Methods("GET")
+	router.HandleFunc("/dashboard/category-rules/runs/{id}", h.CategoryRulesRun).Methods("GET")
 	router.HandleFunc(
 		"/dashboard/transactions/new",
 		h.CreateTransactionForm,
@@ -212,9 +222,59 @@ func (h *Handler) TransactionsGrid(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	view := buildTransactionsView(month, allDays, r.URL.Query().Get("days"))
+	view := buildTransactionsView(month, allDays, r.URL.Query().Get("days"), r.URL.Query().Get("category"))
 	err = h.renderer.Render(w, "dashboard/templates/", "transactions_grid.html", view)
 	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
+// UncategorizedList renders every Expense still at category "Unknown", across all months.
+func (h *Handler) UncategorizedList(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	ownerID, ok := ownerFromRequest(w, r)
+	if !ok {
+		return
+	}
+
+	days, err := h.transactionService.GetAllTransactions(ctx, ownerID)
+	if err != nil {
+		http.Error(w, "failed to load transactions", http.StatusInternalServerError)
+		return
+	}
+	if ownerID == nil {
+		if err := h.labelOwners(days); err != nil {
+			http.Error(w, "failed to load owners", http.StatusInternalServerError)
+			return
+		}
+	}
+
+	all, err := h.categoryService.GetAllCategories()
+	if err != nil {
+		http.Error(w, "Failed to load categories", http.StatusInternalServerError)
+		return
+	}
+
+	var data struct {
+		Transactions []transactions.TransactionDTO
+		Categories   []categories.Category
+	}
+	for _, c := range all {
+		if c.Name != "Unknown" {
+			data.Categories = append(data.Categories, c)
+		}
+	}
+	for _, day := range days {
+		for _, t := range day.Transactions {
+			if t.Type.Name == "Expense" && t.Category.Name == "Unknown" {
+				data.Transactions = append(data.Transactions, t)
+			}
+		}
+	}
+
+	if err := h.renderer.Render(w, "dashboard/templates/", "uncategorized_list.html", data); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
 }
@@ -304,6 +364,7 @@ func (h *Handler) EditTransactionForm(w http.ResponseWriter, r *http.Request) {
 		Categories:  categories,
 		Accounts:    accounts,
     	TransactionTypes: transactionTypes,
+    	OwnerID: ownerID,
 	}
 
 	err = h.renderer.Render(
@@ -530,7 +591,7 @@ func (h *Handler) CancelTransaction(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "transaction not found", http.StatusNotFound)
 		case errors.Is(err, transactions.ErrAlreadyCancelled):
 			http.Error(w, "transaction is already cancelled", http.StatusConflict)
-		case errors.Is(err, transactions.ErrHasReceivable):
+		case errors.Is(err, transactions.ErrHasReceivable), errors.Is(err, transactions.ErrHasAsset):
 			http.Error(w, err.Error(), http.StatusConflict)
 		case errors.Is(err, transactions.ErrCancelNotSupported):
 			http.Error(w, "cancel is not supported for this transaction type", http.StatusUnprocessableEntity)
