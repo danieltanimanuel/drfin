@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"drfin/app/accounts"
 	"drfin/app/categories"
+	"drfin/app/receivables"
 	"drfin/app/shared/logdr"
 	"drfin/app/transactiontypes"
 	"fmt"
@@ -20,6 +21,7 @@ type Service struct {
 	AccountRepo         *accounts.Repository
 	TransactionTypeRepo *transactiontypes.Repository
 	CategoryRepo        *categories.Repository
+	ReceivableRepo      *receivables.Repository
 }
 
 const (
@@ -28,12 +30,13 @@ const (
 	maxAdjustmentNoteLen   = 500
 )
 
-func NewService(repository *Repository, accountRepo *accounts.Repository, transactionTypeRepo *transactiontypes.Repository, categoryRepo *categories.Repository) *Service {
+func NewService(repository *Repository, accountRepo *accounts.Repository, transactionTypeRepo *transactiontypes.Repository, categoryRepo *categories.Repository, receivableRepo *receivables.Repository) *Service {
 	return &Service{
 		Repository:          repository,
 		AccountRepo:         accountRepo,
 		TransactionTypeRepo: transactionTypeRepo,
 		CategoryRepo:        categoryRepo,
+		ReceivableRepo:      receivableRepo,
 	}
 }
 
@@ -464,6 +467,21 @@ func (s *Service) UpdateTransaction(ctx context.Context, id int, dto UpdateTrans
 	dbDTO.Status = dto.Status
 	dbDTO.TradeDate = dto.TradeDate
 
+	// A transaction linked to a receivable keeps its amount, account and type: changing them
+	// would break the balance reversal that the split or repayment relies on.
+	linked, err := s.ReceivableRepo.HasEntryForTransactionTx(ctx, tx, id)
+	if err != nil {
+		txErr = err
+		return Transaction{}, txErr
+	}
+	if linked &&
+		((dbDTO.Amount != nil && dbDTO.Amount.Text('f', 2) != oldTx.Amount.Text('f', 2)) ||
+			(dbDTO.AccountID != nil && *dbDTO.AccountID != oldTx.AccountID) ||
+			(dbDTO.TypeID != nil && *dbDTO.TypeID != oldTx.TypeID)) {
+		txErr = fmt.Errorf("%w: undo the split before changing its amount, account or type", ErrHasReceivable)
+		return Transaction{}, txErr
+	}
+
 	logdr.Info("DBDTO Category", "ID", dbDTO.CategoryID)
 
 	// 3️⃣ Update transaction row
@@ -551,6 +569,14 @@ func (s *Service) CancelTransaction(ctx context.Context, id int) error {
 	}
 	if t.Status == StatusCancelled {
 		return ErrAlreadyCancelled
+	}
+
+	linked, err := s.ReceivableRepo.HasEntryForTransactionTx(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if linked {
+		return fmt.Errorf("%w: a split Expense must be undone first, and a repayment cannot be cancelled", ErrHasReceivable)
 	}
 
 	if err := s.reverseBalanceForCancel(tx, *t); err != nil {
@@ -660,9 +686,10 @@ func (s *Service) AdjustAccountBalance(ctx context.Context, accountID int, req A
 	return result, nil
 }
 
-// SplitTransaction cuts an Expense in two. The Expense keeps req.KeepAmount and a new
-// negative Adjustment on the same account (parent_id = the Expense) carries the rest.
-// Kept + rest equals the old amount, so no account balance is touched.
+// SplitTransaction cuts an Expense in two. The Expense keeps req.KeepAmount and the rest
+// becomes a Loan to req.Receivable (a person of the Expense account's owner, created when
+// new). Kept + rest equals the old amount and the money already left the account, so no
+// account balance is touched.
 func (s *Service) SplitTransaction(ctx context.Context, id int, req SplitRequest) (SplitResult, error) {
 	if id <= 0 {
 		return SplitResult{}, fmt.Errorf("%w: invalid transaction id", ErrInvalidEdit)
@@ -675,11 +702,9 @@ func (s *Service) SplitTransaction(ctx context.Context, id int, req SplitRequest
 	if !ok {
 		return SplitResult{}, fmt.Errorf("%w: invalid keep amount", ErrInvalidEdit)
 	}
-
-	// Lookup before the SQL transaction so it stays short.
-	adjType, err := s.TransactionTypeRepo.GetTransactionTypeByName(adjustmentTypeName)
-	if err != nil {
-		return SplitResult{}, err
+	name := strings.TrimSpace(req.Receivable)
+	if name == "" || len([]rune(name)) > 255 {
+		return SplitResult{}, fmt.Errorf("%w: receivable name is required (max 255 characters)", ErrInvalidEdit)
 	}
 
 	tx, err := s.Repository.db.BeginTx(ctx, nil)
@@ -707,12 +732,21 @@ func (s *Service) SplitTransaction(ctx context.Context, id int, req SplitRequest
 	if keepRat.Sign() <= 0 || keepRat.Cmp(totalRat) >= 0 {
 		return SplitResult{}, fmt.Errorf("%w: keep amount must be above 0 and below %s", ErrInvalidEdit, total)
 	}
-	adjAmount := new(big.Rat).Neg(new(big.Rat).Sub(totalRat, keepRat)).FloatString(2)
+	loan := new(big.Rat).Sub(totalRat, keepRat).FloatString(2)
+
+	ownerID, err := s.AccountRepo.GetOwnerID(t.AccountID)
+	if err != nil {
+		return SplitResult{}, err
+	}
 
 	if err := s.Repository.SetAmountTx(ctx, tx, id, keep); err != nil {
 		return SplitResult{}, err
 	}
-	adjID, err := s.Repository.InsertSplitAdjustmentTx(ctx, tx, id, adjType.ID, adjAmount, fmt.Sprintf("Split from #%d", id))
+	rec, err := s.ReceivableRepo.FindOrCreateTx(ctx, tx, ownerID, name)
+	if err != nil {
+		return SplitResult{}, err
+	}
+	entryID, err := s.ReceivableRepo.AddEntryTx(ctx, tx, rec.ID, id, receivables.KindLoan, loan, fmt.Sprintf("Split from #%d", id))
 	if err != nil {
 		return SplitResult{}, err
 	}
@@ -721,9 +755,173 @@ func (s *Service) SplitTransaction(ctx context.Context, id int, req SplitRequest
 	}
 
 	return SplitResult{
-		TransactionID:    id,
-		KeptAmount:       keep,
-		AdjustmentID:     adjID,
-		AdjustmentAmount: adjAmount,
+		TransactionID: id,
+		KeptAmount:    keep,
+		ReceivableID:  rec.ID,
+		EntryID:       entryID,
+		LoanAmount:    loan,
+	}, nil
+}
+
+// UndoSplit removes one Loan entry and adds its amount back to the Expense it was split from.
+// It is refused when the person has already repaid so much that outstanding would go negative.
+func (s *Service) UndoSplit(ctx context.Context, entryID int) (UndoSplitResult, error) {
+	if entryID <= 0 {
+		return UndoSplitResult{}, fmt.Errorf("%w: invalid entry id", ErrInvalidEdit)
+	}
+
+	tx, err := s.Repository.db.BeginTx(ctx, nil)
+	if err != nil {
+		return UndoSplitResult{}, fmt.Errorf("failed to start transaction: %w", err)
+	}
+	defer tx.Rollback() // no-op after a successful Commit
+
+	entry, err := s.ReceivableRepo.GetEntryTx(ctx, tx, entryID)
+	if err != nil {
+		return UndoSplitResult{}, err
+	}
+	if entry.Kind != receivables.KindLoan {
+		return UndoSplitResult{}, fmt.Errorf("%w: only a loan can be undone", ErrInvalidEdit)
+	}
+
+	// Lock order: transaction row, then receivable row (same as SplitTransaction).
+	t, err := s.Repository.GetTransactionForUpdateTx(ctx, tx, entry.TransactionID)
+	if err != nil {
+		return UndoSplitResult{}, err
+	}
+	if t.Status == StatusCancelled {
+		return UndoSplitResult{}, ErrAlreadyCancelled
+	}
+	if t.TypeID != 1 { // Expense
+		return UndoSplitResult{}, fmt.Errorf("%w: the loan is not linked to an Expense", ErrInvalidEdit)
+	}
+	if _, err := s.ReceivableRepo.LockTx(ctx, tx, entry.ReceivableID); err != nil {
+		return UndoSplitResult{}, err
+	}
+
+	outstanding, err := s.ReceivableRepo.OutstandingTx(ctx, tx, entry.ReceivableID)
+	if err != nil {
+		return UndoSplitResult{}, err
+	}
+	outstandingRat, ok1 := new(big.Rat).SetString(outstanding)
+	loanRat, ok2 := new(big.Rat).SetString(entry.Amount)
+	if !ok1 || !ok2 {
+		return UndoSplitResult{}, fmt.Errorf("could not parse receivable amounts %q, %q", outstanding, entry.Amount)
+	}
+	if new(big.Rat).Sub(outstandingRat, loanRat).Sign() < 0 {
+		return UndoSplitResult{}, fmt.Errorf("%w: part of this amount was already repaid", ErrInvalidEdit)
+	}
+
+	total := t.Amount.Text('f', 2)
+	totalRat, ok := new(big.Rat).SetString(total)
+	if !ok {
+		return UndoSplitResult{}, fmt.Errorf("could not parse transaction amount %q", total)
+	}
+	newAmount := new(big.Rat).Add(totalRat, loanRat).FloatString(2)
+
+	if err := s.ReceivableRepo.DeleteEntryTx(ctx, tx, entryID); err != nil {
+		return UndoSplitResult{}, err
+	}
+	if err := s.Repository.SetAmountTx(ctx, tx, t.ID, newAmount); err != nil {
+		return UndoSplitResult{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return UndoSplitResult{}, fmt.Errorf("failed to commit undo: %w", err)
+	}
+
+	return UndoSplitResult{
+		TransactionID:  t.ID,
+		RestoredAmount: loanRat.FloatString(2),
+		NewAmount:      newAmount,
+	}, nil
+}
+
+// RepayReceivable records money a person paid back: a positive Adjustment on the receiving
+// account (so it is not income) and a negative Repayment entry, in one SQL transaction.
+func (s *Service) RepayReceivable(ctx context.Context, receivableID int, req RepayRequest) (RepayResult, error) {
+	if receivableID <= 0 || req.AccountID <= 0 {
+		return RepayResult{}, fmt.Errorf("%w: receivable and account are required", accounts.ErrInvalidInput)
+	}
+	amount, err := accounts.NormalizeAmount(req.Amount)
+	if err != nil {
+		return RepayResult{}, err
+	}
+	amountRat, ok := new(big.Rat).SetString(amount)
+	if !ok || amountRat.Sign() <= 0 {
+		return RepayResult{}, fmt.Errorf("%w: amount must be above 0", accounts.ErrInvalidInput)
+	}
+	note := strings.TrimSpace(req.Note)
+	if len([]rune(note)) > maxAdjustmentNoteLen {
+		return RepayResult{}, fmt.Errorf("%w: note is too long", accounts.ErrInvalidInput)
+	}
+
+	// Lookups before the SQL transaction so it stays short.
+	adjType, err := s.TransactionTypeRepo.GetTransactionTypeByName(adjustmentTypeName)
+	if err != nil {
+		return RepayResult{}, err
+	}
+	category, err := s.CategoryRepo.GetCategoryByName(adjustmentCategoryName)
+	if err != nil {
+		return RepayResult{}, err
+	}
+	accountOwnerID, err := s.AccountRepo.GetOwnerID(req.AccountID)
+	if err != nil {
+		return RepayResult{}, err
+	}
+	balanceDelta, ok := new(big.Float).SetPrec(256).SetString(amount)
+	if !ok {
+		return RepayResult{}, fmt.Errorf("could not parse amount %q", amount)
+	}
+
+	tx, err := s.Repository.db.BeginTx(ctx, nil)
+	if err != nil {
+		return RepayResult{}, fmt.Errorf("failed to start transaction: %w", err)
+	}
+	defer tx.Rollback() // no-op after a successful Commit
+
+	rec, err := s.ReceivableRepo.LockTx(ctx, tx, receivableID)
+	if err != nil {
+		return RepayResult{}, err
+	}
+	if rec.OwnerID != accountOwnerID {
+		return RepayResult{}, fmt.Errorf("%w: the account belongs to a different owner than the receivable", ErrInvalidEdit)
+	}
+
+	outstanding, err := s.ReceivableRepo.OutstandingTx(ctx, tx, rec.ID)
+	if err != nil {
+		return RepayResult{}, err
+	}
+	outstandingRat, ok := new(big.Rat).SetString(outstanding)
+	if !ok {
+		return RepayResult{}, fmt.Errorf("could not parse outstanding amount %q", outstanding)
+	}
+	if amountRat.Cmp(outstandingRat) > 0 {
+		return RepayResult{}, fmt.Errorf("%w: amount is more than the outstanding %s", ErrInvalidEdit, outstanding)
+	}
+
+	description := "Repayment from " + rec.Name
+	if note != "" {
+		description += " (" + note + ")"
+	}
+	adjID, err := s.Repository.InsertAdjustmentTx(tx, req.AccountID, adjType.ID, category.ID, amount, description, time.Now())
+	if err != nil {
+		return RepayResult{}, err
+	}
+	if err := s.AccountRepo.AddAccountBalance(tx, req.AccountID, balanceDelta); err != nil {
+		return RepayResult{}, err
+	}
+	negative := new(big.Rat).Neg(amountRat).FloatString(2)
+	if _, err := s.ReceivableRepo.AddEntryTx(ctx, tx, rec.ID, adjID, receivables.KindRepayment, negative, description); err != nil {
+		return RepayResult{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return RepayResult{}, fmt.Errorf("failed to commit repayment: %w", err)
+	}
+
+	return RepayResult{
+		ReceivableID:  rec.ID,
+		TransactionID: adjID,
+		Amount:        amount,
+		Outstanding:   new(big.Rat).Sub(outstandingRat, amountRat).FloatString(2),
 	}, nil
 }

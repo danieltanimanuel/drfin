@@ -75,12 +75,4 @@ const (
 		UPDATE transactions
 		SET amount = $2::numeric, last_updated_at = NOW()
 		WHERE id = $1 AND status <> 'Cancelled'`
-    
-    // Child Adjustment of a split: copies date, category and account from the parent row.
-	queryInsertSplitAdjustment = `
-		INSERT INTO transactions (parent_id, trade_date, type_id, category_id, account_id, account_dest_id, amount, description, status, source, inserted_at, last_updated_at, confirmed_at)
-		SELECT id, trade_date, $2::int, category_id, account_id, NULL::int, $3::numeric, $4::text, 'Confirmed'::text, 'Manual'::text, NOW(), NOW(), NOW()
-		FROM transactions
-		WHERE id = $1
-		RETURNING id`
 )

@@ -478,27 +478,6 @@ func (r *Repository) SetAmountTx(ctx context.Context, tx *sql.Tx, id int, amount
 	return nil
 }
 
-// InsertSplitAdjustmentTx adds the Adjustment child of a split (parent_id = parentID).
-func (r *Repository) InsertSplitAdjustmentTx(
-	ctx context.Context,
-	tx *sql.Tx,
-	parentID, adjTypeID int,
-	amount, description string,
-) (int, error) {
-	var id int
-	err := tx.QueryRowContext(ctx, queryInsertSplitAdjustment,
-		parentID, adjTypeID, amount, description,
-	).Scan(&id)
-	if err == sql.ErrNoRows {
-		return 0, fmt.Errorf("%w: id %d", ErrTransactionNotFound, parentID)
-	}
-	if err != nil {
-		log.Printf("Error inserting split adjustment: %v", err)
-		return 0, fmt.Errorf("could not insert split adjustment: %w", err)
-	}
-	return id, nil
-}
-
 func (r *Repository) GetCategoryAggregatesByType(
 	ctx context.Context,
 	startDate time.Time,

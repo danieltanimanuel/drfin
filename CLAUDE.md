@@ -47,6 +47,7 @@ drfin is a personal finance tracker built with Go. It tracks accounts and transa
 ## Project References
 Read these only when relevant to the task:
 
+- `docs/FILE_MAP.md` — task → files to start from. Check it before searching.
 - `docs/ARCHITECTURE.md` — project structure and request flow.
 - `docs/FEATURES.md` — implemented features and what is not implemented.
 - `docs/RISKS.md` — known correctness/reliability risks (read when touching Gmail sync, parsers, or balance logic).

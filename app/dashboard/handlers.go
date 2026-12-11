@@ -530,6 +530,8 @@ func (h *Handler) CancelTransaction(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "transaction not found", http.StatusNotFound)
 		case errors.Is(err, transactions.ErrAlreadyCancelled):
 			http.Error(w, "transaction is already cancelled", http.StatusConflict)
+		case errors.Is(err, transactions.ErrHasReceivable):
+			http.Error(w, err.Error(), http.StatusConflict)
 		case errors.Is(err, transactions.ErrCancelNotSupported):
 			http.Error(w, "cancel is not supported for this transaction type", http.StatusUnprocessableEntity)
 		default:

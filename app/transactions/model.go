@@ -18,6 +18,7 @@ var (
 	ErrInvalidBatch = errors.New("invalid cancel batch request")
 	ErrResetBlocked = errors.New("gmail reset blocked")
 	ErrInvalidEdit  = errors.New("invalid transaction edit")
+	ErrHasReceivable = errors.New("transaction is linked to a receivable")
 )
 
 type Transaction struct {
@@ -149,11 +150,32 @@ type AdjustBalanceResult struct {
 
 type SplitRequest struct {
 	KeepAmount string `json:"keep_amount"`
+	Receivable string `json:"receivable"` // person who owes the rest; an existing name is reused, a new one is created
 }
 
 type SplitResult struct {
-	TransactionID    int    `json:"transaction_id"`
-	KeptAmount       string `json:"kept_amount"`
-	AdjustmentID     int    `json:"adjustment_id"`
-	AdjustmentAmount string `json:"adjustment_amount"` // negative
+	TransactionID int    `json:"transaction_id"`
+	KeptAmount    string `json:"kept_amount"`
+	ReceivableID  int    `json:"receivable_id"`
+	EntryID       int    `json:"entry_id"`
+	LoanAmount    string `json:"loan_amount"` // positive
+}
+
+type UndoSplitResult struct {
+	TransactionID  int    `json:"transaction_id"`
+	RestoredAmount string `json:"restored_amount"`
+	NewAmount      string `json:"new_amount"`
+}
+
+type RepayRequest struct {
+	AccountID int    `json:"account_id"` // account that received the money
+	Amount    string `json:"amount"`
+	Note      string `json:"note"`
+}
+
+type RepayResult struct {
+	ReceivableID  int    `json:"receivable_id"`
+	TransactionID int    `json:"transaction_id"`
+	Amount        string `json:"amount"`
+	Outstanding   string `json:"outstanding"`
 }

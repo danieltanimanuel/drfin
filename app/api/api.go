@@ -16,6 +16,7 @@ import (
 	"drfin/app/lastemail"
 	"drfin/app/owners"
 	"drfin/app/processedgmail"
+	"drfin/app/receivables"
 	"drfin/app/shared/renderer"
 	"drfin/app/transactions"
 	"drfin/app/transactiontypes"
@@ -89,9 +90,13 @@ func (apis *APIServer) Run() error {
 	accountsService := accounts.NewService(accountsRepository)
 	accountsHandler := accounts.NewHandler(accountsService, rend)
 
+	// Initialize Receivables
+	receivablesRepository := receivables.NewRepository(apis.db)
+	receivablesHandler := receivables.NewHandler(receivablesRepository, accountsService)
+
 	// Initialize Transactions
 	transactionsRepository := transactions.NewRepository(apis.db)
-	transactionsService := transactions.NewService(transactionsRepository, accountsRepository, transactiontypesRepository, categoryRepository)
+	transactionsService := transactions.NewService(transactionsRepository, accountsRepository, transactiontypesRepository, categoryRepository, receivablesRepository)
 	transactionsHandler := transactions.NewHandler(transactionsService)
 
 	// Initialize last email
@@ -114,6 +119,7 @@ func (apis *APIServer) Run() error {
 	accountsHandler.RegisterHandler(router)
 	transactiontypesHandler.RegisterHandler(router)
 	transactionsHandler.RegisterHandler(router)
+	receivablesHandler.RegisterHandler(router)
 	gmailHandler.RegisterHandler(router)
 	dashboardHandler.RegisterHandler(router)
 

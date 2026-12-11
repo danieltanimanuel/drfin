@@ -7,6 +7,15 @@
   <link rel="stylesheet" href="/static/style.css" />
   <link rel="stylesheet" href="/static/transaction-grid.css" />
   <link rel="stylesheet" href="/static/dashboard.css" />
+  <style>
+    .receivables-title { margin-top: 1.25rem; }
+    .receivable-list { list-style: none; margin: 0; padding: 0; }
+    .receivable-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem .75rem; padding: .5rem 0; border-top: 1px solid rgba(128, 128, 128, .25); }
+    .receivable-item:first-child { border-top: 0; }
+    .receivable-name { min-width: 0; overflow-wrap: anywhere; }
+    .receivable-meta { flex-basis: 100%; font-size: .85em; }
+    .receivable-item .btn { margin-left: auto; }
+  </style>
   <script src="https://unpkg.com/htmx.org@1.9.10"></script>
 </head>
 <body data-owner-id="{{if not .IsAll}}{{.SelectedOwnerID}}{{end}}" data-month="{{.SelectedMonth}}">
@@ -50,6 +59,8 @@
         <aside class="dash-accounts card" aria-label="Accounts">
           <h2>Accounts</h2>
           <div id="accounts-grid"></div>
+          <h2 class="receivables-title">Receivables</h2>
+          <div id="receivables-grid"></div>
         </aside>
 
         <section id="all-transactions" class="card dash-main">
@@ -568,26 +579,32 @@
       }
     });
 
-     // UPDATED: new handler. Split an Expense: keep part, move the rest to an Adjustment.
+    // Split an Expense: keep part, the rest becomes a loan to a person (receivable).
     document.addEventListener("click", async function (e) {
       const btn = e.target.closest(".split-btn");
       if (!btn) {
         return;
       }
 
-      const value = prompt(
-        "Total " + btn.dataset.amount + ". Amount to KEEP as your expense (the rest becomes an Adjustment):"
-      );
-      if (value === null) {
-        return;
-      }
-
+      let names = [];
       try {
-        await postJSON("/transactions/" + btn.dataset.id + "/split", { keep_amount: value });
-        location.reload(); // refreshes every section
-      } catch (err) {
-        alert("Could not split: " + err.message);
-      }
+        const res = await fetch("/receivables" + (OWNER_ID ? "?owner=" + encodeURIComponent(OWNER_ID) : ""));
+        if (res.ok) {
+          names = Array.from(new Set((await res.json()).map(r => r.name)));
+        }
+      } catch (err) { /* the picker still works without suggestions */ }
+
+      document.getElementById("modal-content").innerHTML =
+        '<div class="sync-box" data-split-id="' + esc(btn.dataset.id) + '"><h2>Split expense</h2>'
+        + '<div class="muted">Total ' + esc(btn.dataset.amount) + '</div>'
+        + '<label>Amount to keep as your expense<br><input type="text" id="split-keep" inputmode="decimal" autocomplete="off"></label><br>'
+        + '<label>Who owes the rest?<br><input type="text" id="split-receivable" list="split-receivable-list" maxlength="255" autocomplete="off"></label>'
+        + '<datalist id="split-receivable-list">' + names.map(n => '<option value="' + esc(n) + '"></option>').join("") + '</datalist>'
+        + '<div class="muted">Pick an existing name or type a new one.</div>'
+        + '<div class="sync-actions"><button type="button" class="btn" id="split-cancel">Cancel</button>'
+        + '<button type="button" class="btn btn-primary" id="split-confirm">Split</button></div></div>';
+      document.getElementById("modal-overlay").style.display = "flex";
+      document.getElementById("split-keep").focus();
     });
 
     // Category budgets (monthly, shared by all owners)
@@ -835,6 +852,137 @@
       }
     });
 
+    // =====================================================
+    // Receivables: who owes me money (separate from accounts)
+    // =====================================================
+    function fmtMoney(s) {
+      const neg = String(s).startsWith("-");
+      const [int, dec] = String(s).replace("-", "").split(".");
+      return (neg ? "-" : "") + int.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (dec ? "." + dec : "");
+    }
+
+    const ownerNames = Object.fromEntries(syncOwnerList.map(o => [o.id, o.name]));
+
+    async function loadReceivables() {
+      const el = document.getElementById("receivables-grid");
+      try {
+        const res = await fetch("/receivables" + (OWNER_ID ? "?owner=" + encodeURIComponent(OWNER_ID) : ""));
+        if (!res.ok) throw new Error(res.statusText);
+        const all = await res.json();
+        if (all.length === 0) {
+          el.innerHTML = '<p class="muted">No receivables yet. Split an expense to add one.</p>';
+          return;
+        }
+        const list = all.filter(r => Number(r.outstanding) !== 0); // hide fully paid
+        if (list.length === 0) {
+          el.innerHTML = '<p class="muted">Nothing outstanding.</p>';
+          return;
+        }
+        // newest first; id grows with creation time
+        list.sort((x, y) => y.id - x.id);
+        el.innerHTML = '<ul class="receivable-list">'
+          + list.map(r => '<li class="receivable-item">'
+            + '<span class="receivable-name"><a href="#" class="receivable-entries-btn" data-id="' + r.id + '" data-name="' + esc(r.name) + '">' + esc(r.name) + '</a>'
+            + (OWNER_ID ? "" : ' <span class="muted">(' + esc(ownerNames[r.owner_id] || r.owner_id) + ')</span>') + '</span>'
+            + "<strong>" + fmtMoney(r.outstanding) + "</strong>"
+            + '<span class="receivable-meta muted">Lent ' + fmtMoney(r.lent) + " · Repaid " + fmtMoney(r.repaid) + "</span>"
+            + '<button type="button" class="btn receivable-repay-btn" data-id="' + r.id + '" data-name="' + esc(r.name) + '" data-outstanding="' + esc(r.outstanding) + '">Receive payment</button>'
+            + "</li>").join("")
+          + "</ul>";
+      } catch (err) {
+        el.innerHTML = '<p class="muted">Could not load this section.</p>';
+      }
+    }
+
+    async function openRepayModal(btn) {
+      let accountsList = [];
+      try {
+        const res = await fetch("/receivables/" + btn.dataset.id + "/accounts");
+        if (!res.ok) throw new Error((await res.text()).trim() || res.statusText);
+        accountsList = await res.json();
+      } catch (err) {
+        alert("Could not load accounts: " + err.message);
+        return;
+      }
+      document.getElementById("modal-content").innerHTML =
+        '<div class="sync-box" data-repay-id="' + esc(btn.dataset.id) + '"><h2>Payment from ' + esc(btn.dataset.name) + '</h2>'
+        + '<div class="muted">Outstanding ' + fmtMoney(btn.dataset.outstanding) + '</div>'
+        + '<label>Paid into<br><select id="repay-account">'
+        + accountsList.map(a => '<option value="' + a.id + '">' + esc(a.name) + "</option>").join("") + "</select></label><br>"
+        + '<label>Amount<br><input type="text" id="repay-amount" inputmode="decimal" autocomplete="off" value="' + esc(btn.dataset.outstanding) + '"></label><br>'
+        + '<label>Note (optional)<br><input type="text" id="repay-note" maxlength="500" autocomplete="off"></label>'
+        + '<div class="sync-actions"><button type="button" class="btn" id="repay-cancel">Cancel</button>'
+        + '<button type="button" class="btn btn-primary" id="repay-confirm">Record payment</button></div></div>';
+      document.getElementById("modal-overlay").style.display = "flex";
+    }
+
+    async function openEntriesModal(btn) {
+      try {
+        const res = await fetch("/receivables/" + btn.dataset.id + "/entries");
+        if (!res.ok) throw new Error((await res.text()).trim() || res.statusText);
+        const list = await res.json();
+        document.getElementById("modal-content").innerHTML =
+          '<div class="sync-box"><h2>' + esc(btn.dataset.name) + '</h2>'
+          + (list.length === 0 ? '<p class="muted">No entries.</p>'
+            : "<table><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Note</th><th></th></tr></thead><tbody>"
+              + list.map(e => "<tr><td>" + esc(fmtWIB(e.inserted_at)) + "</td><td>" + esc(e.kind) + "</td><td>" + fmtMoney(e.amount) + "</td><td>" + esc(e.description) + "</td>"
+                + "<td>" + (e.kind === "Loan" ? '<button type="button" class="btn entry-undo-btn" data-id="' + e.id + '">Undo split</button>' : "") + "</td></tr>").join("")
+              + "</tbody></table>")
+          + '<div class="sync-actions"><button type="button" class="btn btn-primary" id="entries-close">Close</button></div></div>';
+        document.getElementById("modal-overlay").style.display = "flex";
+      } catch (err) {
+        alert("Could not load entries: " + err.message);
+      }
+    }
+
+    document.addEventListener("click", async function (e) {
+      const t = e.target;
+      const repayBtn = t.closest(".receivable-repay-btn");
+      const entriesBtn = t.closest(".receivable-entries-btn");
+      const undoBtn = t.closest(".entry-undo-btn");
+
+      if (repayBtn) {
+        openRepayModal(repayBtn);
+      } else if (entriesBtn) {
+        e.preventDefault();
+        openEntriesModal(entriesBtn);
+      } else if (undoBtn) {
+        if (!confirm("Undo this split? The amount goes back to the original expense.")) return;
+        try {
+          await postJSON("/receivable-entries/" + undoBtn.dataset.id + "/undo", {});
+          location.reload(); // balances and expenses changed: refreshes every section
+        } catch (err) {
+          alert("Could not undo: " + err.message);
+        }
+      } else if (t.id === "split-cancel" || t.id === "repay-cancel" || t.id === "entries-close") {
+        closeModal();
+      } else if (t.id === "split-confirm") {
+        const box = t.closest("[data-split-id]");
+        try {
+          await postJSON("/transactions/" + box.dataset.splitId + "/split", {
+            keep_amount: document.getElementById("split-keep").value,
+            receivable: document.getElementById("split-receivable").value
+          });
+          location.reload(); // refreshes every section
+        } catch (err) {
+          alert("Could not split: " + err.message);
+        }
+      } else if (t.id === "repay-confirm") {
+        const box = t.closest("[data-repay-id]");
+        try {
+          await postJSON("/receivables/" + box.dataset.repayId + "/repay", {
+            account_id: parseInt(document.getElementById("repay-account").value, 10),
+            amount: document.getElementById("repay-amount").value,
+            note: document.getElementById("repay-note").value
+          });
+          location.reload(); // account balance changed: refreshes every section
+        } catch (err) {
+          alert("Could not record payment: " + err.message);
+        }
+      }
+    });
+
+    loadReceivables();
     loadLastSync();
   </script>
 </body>

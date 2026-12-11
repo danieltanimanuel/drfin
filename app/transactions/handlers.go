@@ -10,6 +10,7 @@ import (
 	"time"
 	"errors"
 	"drfin/app/accounts"
+	"drfin/app/receivables"
 	"github.com/gorilla/mux"
 )
 
@@ -30,6 +31,8 @@ func (h *Handler) RegisterHandler(r *mux.Router) {
 	r.HandleFunc("/transactions/{id}", h.UpdateTransaction).Methods("PUT", "PATCH")
 	r.HandleFunc("/accounts/{id}/adjust-balance", h.AdjustAccountBalance).Methods("POST")
 	r.HandleFunc("/transactions/{id}/split", h.SplitTransaction).Methods("POST")
+	r.HandleFunc("/receivable-entries/{id}/undo", h.UndoSplit).Methods("POST")
+	r.HandleFunc("/receivables/{id}/repay", h.RepayReceivable).Methods("POST")
 }
 
 func (h *Handler) GetAllTransactions(w http.ResponseWriter, r *http.Request) {
@@ -211,5 +214,73 @@ func (h *Handler) SplitTransaction(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(result); err != nil {
 		log.Printf("Error encoding split result: %v", err)
+	}
+}
+
+func (h *Handler) UndoSplit(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	id, err := strconv.Atoi(mux.Vars(r)["id"])
+	if err != nil || id <= 0 {
+		http.Error(w, "Invalid entry id", http.StatusBadRequest)
+		return
+	}
+
+	result, err := h.service.UndoSplit(ctx, id)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrInvalidEdit):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		case errors.Is(err, receivables.ErrEntryNotFound), errors.Is(err, ErrTransactionNotFound):
+			http.Error(w, "entry not found", http.StatusNotFound)
+		case errors.Is(err, ErrAlreadyCancelled):
+			http.Error(w, "transaction is already cancelled", http.StatusConflict)
+		default:
+			log.Printf("Error undoing split entry %d: %v", id, err)
+			http.Error(w, "Failed to undo split", http.StatusInternalServerError)
+		}
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(result); err != nil {
+		log.Printf("Error encoding undo result: %v", err)
+	}
+}
+
+func (h *Handler) RepayReceivable(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	id, err := strconv.Atoi(mux.Vars(r)["id"])
+	if err != nil || id <= 0 {
+		http.Error(w, "Invalid receivable id", http.StatusBadRequest)
+		return
+	}
+
+	var req RepayRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		http.Error(w, "Invalid JSON", http.StatusBadRequest)
+		return
+	}
+
+	result, err := h.service.RepayReceivable(ctx, id, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, accounts.ErrInvalidInput), errors.Is(err, ErrInvalidEdit):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		case errors.Is(err, receivables.ErrReceivableNotFound), errors.Is(err, accounts.ErrAccountNotFound):
+			http.Error(w, "receivable or account not found", http.StatusNotFound)
+		default:
+			log.Printf("Error recording repayment for receivable %d: %v", id, err)
+			http.Error(w, "Failed to record repayment", http.StatusInternalServerError)
+		}
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(result); err != nil {
+		log.Printf("Error encoding repayment result: %v", err)
 	}
 }
