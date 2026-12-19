@@ -2,6 +2,7 @@ package assets
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 
@@ -10,14 +11,14 @@ import (
 	"github.com/lib/pq"
 )
 
-// Open accounts that can hold money for a goal; liability groups never do.
+// Open accounts, in any currency, that can hold money for a goal; liability groups never do.
 const fundingAccounts = `
 	FROM accounts a
 	LEFT JOIN account_groups ag ON ag.id = a.account_group_id
 	WHERE a.status = 'O' AND COALESCE(ag.name, '') NOT IN ('Credit', 'Debt', 'Loan')`
 
 func (r *Repository) ListGoals(ctx context.Context) ([]Goal, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT id, name FROM goals ORDER BY id`)
+	rows, err := r.db.QueryContext(ctx, `SELECT id, name, COALESCE(target::text, ''), COALESCE(to_char(target_date, 'YYYY-MM-DD'), '') FROM goals ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("could not retrieve goals: %w", err)
 	}
@@ -26,7 +27,7 @@ func (r *Repository) ListGoals(ctx context.Context) ([]Goal, error) {
 	list := []Goal{}
 	for rows.Next() {
 		var g Goal
-		if err := rows.Scan(&g.ID, &g.Name); err != nil {
+		if err := rows.Scan(&g.ID, &g.Name, &g.Target, &g.TargetDate); err != nil {
 			return nil, fmt.Errorf("could not scan goal: %w", err)
 		}
 		list = append(list, g)
@@ -34,32 +35,9 @@ func (r *Repository) ListGoals(ctx context.Context) ([]Goal, error) {
 	return list, rows.Err()
 }
 
-// ListTargets returns the target per goal id, summed over owners when ownerID is nil.
-func (r *Repository) ListTargets(ctx context.Context, ownerID *int) (map[int]string, error) {
-	rows, err := r.db.QueryContext(ctx, `
-		SELECT goal_id, SUM(amount)::text FROM goal_targets
-		WHERE ($1::int IS NULL OR owner_id = $1)
-		GROUP BY goal_id`, ownerID)
-	if err != nil {
-		return nil, fmt.Errorf("could not retrieve goal targets: %w", err)
-	}
-	defer rows.Close()
-
-	targets := map[int]string{}
-	for rows.Next() {
-		var id int
-		var amount string
-		if err := rows.Scan(&id, &amount); err != nil {
-			return nil, fmt.Errorf("could not scan goal target: %w", err)
-		}
-		targets[id] = amount
-	}
-	return targets, rows.Err()
-}
-
 func (r *Repository) ListFundingAccounts(ctx context.Context, ownerID *int) ([]FundingAccount, error) {
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT a.id, a.owner_id, a.name, a.balance::text`+fundingAccounts+`
+		`SELECT a.id, a.owner_id, a.name, a.balance::text, a.currency`+fundingAccounts+`
 		AND ($1::int IS NULL OR a.owner_id = $1)
 		ORDER BY a.id`, ownerID)
 	if err != nil {
@@ -70,7 +48,7 @@ func (r *Repository) ListFundingAccounts(ctx context.Context, ownerID *int) ([]F
 	list := []FundingAccount{}
 	for rows.Next() {
 		var a FundingAccount
-		if err := rows.Scan(&a.ID, &a.OwnerID, &a.Name, &a.Balance); err != nil {
+		if err := rows.Scan(&a.ID, &a.OwnerID, &a.Name, &a.Balance, &a.Currency); err != nil {
 			return nil, fmt.Errorf("could not scan goal account: %w", err)
 		}
 		list = append(list, a)
@@ -111,17 +89,78 @@ func (r *Repository) CreateGoal(ctx context.Context, name string) (int, error) {
 	return id, nil
 }
 
-// SetTarget stores an owner's target; nil removes it.
-func (r *Repository) SetTarget(ctx context.Context, ownerID, goalID int, amount *string) error {
-	var err error
-	if amount == nil {
-		_, err = r.db.ExecContext(ctx, `DELETE FROM goal_targets WHERE owner_id = $1 AND goal_id = $2`, ownerID, goalID)
-	} else {
-		_, err = r.db.ExecContext(ctx, `
-			INSERT INTO goal_targets (owner_id, goal_id, amount) VALUES ($1, $2, $3::numeric)
-			ON CONFLICT (owner_id, goal_id) DO UPDATE SET amount = EXCLUDED.amount`, ownerID, goalID, *amount)
+// ListGoalLinks returns every holding and account linked to a goal, of all owners.
+func (r *Repository) ListGoalLinks(ctx context.Context, goalID int) ([]GoalLink, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT owner_id, name FROM assets WHERE goal_id = $1
+		UNION ALL
+		SELECT a.owner_id, a.name FROM goal_accounts g JOIN accounts a ON a.id = g.account_id WHERE g.goal_id = $1
+		ORDER BY 1, 2`, goalID)
+	if err != nil {
+		return nil, fmt.Errorf("could not retrieve goal links: %w", err)
 	}
-	return goalWriteError(err)
+	defer rows.Close()
+
+	list := []GoalLink{}
+	for rows.Next() {
+		var l GoalLink
+		if err := rows.Scan(&l.OwnerID, &l.Name); err != nil {
+			return nil, fmt.Errorf("could not scan goal link: %w", err)
+		}
+		list = append(list, l)
+	}
+	return list, rows.Err()
+}
+
+// DeleteGoal unlinks the goal's holdings and accounts and removes it, all or nothing.
+// The holdings, accounts and balances themselves are not changed.
+func (r *Repository) DeleteGoal(ctx context.Context, goalID int) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to start transaction: %w", err)
+	}
+	defer tx.Rollback() // no-op after a successful Commit
+
+	// The lock keeps a concurrent request from linking something to the goal being removed.
+	var id int
+	err = tx.QueryRowContext(ctx, `SELECT id FROM goals WHERE id = $1 FOR UPDATE`, goalID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("%w: id %d", ErrGoalNotFound, goalID)
+	}
+	if err != nil {
+		return fmt.Errorf("could not lock goal: %w", err)
+	}
+	for _, query := range []string{
+		`UPDATE assets SET goal_id = NULL WHERE goal_id = $1`,
+		`DELETE FROM goal_accounts WHERE goal_id = $1`,
+		`DELETE FROM goal_targets WHERE goal_id = $1`,
+		`DELETE FROM goals WHERE id = $1`,
+	} {
+		if _, err := tx.ExecContext(ctx, query, goalID); err != nil {
+			return fmt.Errorf("could not delete goal: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit goal delete: %w", err)
+	}
+	return nil
+}
+
+// SetTarget stores the target and target date of a goal, shared by all owners; nil removes one.
+func (r *Repository) SetTarget(ctx context.Context, goalID int, amount, date *string) error {
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE goals SET target = $2::numeric, target_date = $3::date WHERE id = $1`, goalID, amount, date)
+	if err != nil {
+		return goalWriteError(err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("could not confirm target update: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("%w: unknown goal", accounts.ErrInvalidInput)
+	}
+	return nil
 }
 
 // SetAllocation links an account to a goal; a nil amount means the rest of the balance.

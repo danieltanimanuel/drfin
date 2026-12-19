@@ -67,7 +67,8 @@ func (s *Service) GetAllTransactions(ctx context.Context, ownerID *int) ([]Daily
 			dailyMap[dayKey].ExpenseTotal = big.NewFloat(0)
 		}
 		// Cancelled rows stay in the list but never count in the totals.
-		if tx.Status != StatusCancelled {
+		// Foreign amounts are not rupiah, so they are left out too.
+		if tx.Status != StatusCancelled && tx.Currency == accounts.CurrencyIDR {
 			switch tx.Type.Name {
 			case "Income":
 				dailyMap[dayKey].IncomeTotal =
@@ -231,9 +232,14 @@ func (s *Service) CreateTransaction(ctx context.Context, t CreateTransactionDTO)
 		AccountID:     account.ID,
 		AccountDestID: accountDestID,
 		Amount:        t.Amount,
+		DestAmount:    t.DestAmount,
 		Description:   t.Description,
 		Status:        status,
 		Source:        t.Source,
+	}
+
+	if txErr = s.checkCurrencies(tx, input); txErr != nil {
+		return Transaction{}, txErr
 	}
 
 	// ---- Persist transaction ----
@@ -271,6 +277,61 @@ func affectsBalance(dto UpdateTransactionDBDTO) bool {
 		dto.TypeID != nil
 }
 
+// receivedAmount is what the destination of a Transfer gets: DestAmount between
+// currencies, otherwise the same amount that left the source.
+func receivedAmount(t Transaction) *big.Float {
+	if t.DestAmount != nil {
+		return t.DestAmount
+	}
+	return t.Amount
+}
+
+// checkCurrencies keeps currencies from mixing: a transfer needs DestAmount exactly when its
+// accounts differ in currency. A foreign Expense is allowed but left out of the rupiah totals;
+// Income is IDR only.
+func (s *Service) checkCurrencies(tx *sql.Tx, t Transaction) error {
+	currency, err := s.AccountRepo.GetCurrency(tx, t.AccountID)
+	if err != nil {
+		return err
+	}
+	if t.AccountDestID == nil {
+		if t.DestAmount != nil {
+			return fmt.Errorf("%w: only a transfer can have a destination amount", ErrInvalidEdit)
+		}
+		if t.TypeID == 2 && currency != accounts.CurrencyIDR {
+			return fmt.Errorf("%w: Income is not supported on a %s account", ErrInvalidEdit, currency)
+		}
+		return nil
+	}
+
+	destCurrency, err := s.AccountRepo.GetCurrency(tx, *t.AccountDestID)
+	if err != nil {
+		return err
+	}
+	if currency == destCurrency {
+		if t.DestAmount != nil {
+			return fmt.Errorf("%w: both accounts are in %s, so no destination amount is allowed", ErrInvalidEdit, currency)
+		}
+		return nil
+	}
+	if t.DestAmount == nil || t.DestAmount.Sign() <= 0 {
+		return fmt.Errorf("%w: a transfer from %s to %s needs the received %s amount", ErrInvalidEdit, currency, destCurrency, destCurrency)
+	}
+	return nil
+}
+
+// requireIDR refuses a transaction on a foreign account: receivables and assets are in rupiah.
+func (s *Service) requireIDR(tx *sql.Tx, accountID int) error {
+	currency, err := s.AccountRepo.GetCurrency(tx, accountID)
+	if err != nil {
+		return err
+	}
+	if currency != accounts.CurrencyIDR {
+		return fmt.Errorf("%w: not supported for a %s transaction", ErrInvalidEdit, currency)
+	}
+	return nil
+}
+
 func (s *Service) reverseBalance(
 	tx *sql.Tx,
 	t Transaction,
@@ -302,7 +363,7 @@ func (s *Service) reverseBalance(
 		return s.AccountRepo.SubstractAccountBalance(
 			tx,
 			*t.AccountDestID,
-			t.Amount,
+			receivedAmount(t),
 		)
 		
 	default:
@@ -342,7 +403,7 @@ func (s *Service) applyBalance(
 		return s.AccountRepo.AddAccountBalance(
 			tx,
 			*t.AccountDestID,
-			t.Amount,
+			receivedAmount(t),
 		)
 	}
 }
@@ -389,6 +450,7 @@ func (s *Service) UpdateTransaction(ctx context.Context, id int, dto UpdateTrans
 		return Transaction{}, txErr // UPDATED
 	} // UPDATED
 	isAdjustment := oldTx.TypeID == adjType.ID // UPDATED
+	toAdjustment := false                      // an Expense or Income becoming an Adjustment
 
 	// 2️⃣ Resolve DTO → DB DTO (labels → IDs)
 	dbDTO := UpdateTransactionDBDTO{}
@@ -407,11 +469,25 @@ func (s *Service) UpdateTransaction(ctx context.Context, id int, dto UpdateTrans
 		if err != nil {
 			return Transaction{}, err
 		}
-		// UPDATED: an Adjustment can't become another type, and no other type can become one
-		if (tt.ID == adjType.ID) != isAdjustment { // UPDATED
-			txErr = fmt.Errorf("%w: cannot change the type to or from Adjustment; cancel it and create a new transaction", ErrInvalidEdit) // UPDATED
-			return Transaction{}, txErr // UPDATED
-		} // UPDATED
+		if isAdjustment && tt.ID != adjType.ID {
+			txErr = fmt.Errorf("%w: cannot change an Adjustment to another type; cancel it and create a new transaction", ErrInvalidEdit)
+			return Transaction{}, txErr
+		}
+		// Expense and Income can become an Adjustment: a signed delta with the same balance effect.
+		if !isAdjustment && tt.ID == adjType.ID {
+			if oldTx.TypeID != 1 && oldTx.TypeID != 2 {
+				txErr = fmt.Errorf("%w: only an Expense or Income can be changed to Adjustment", ErrInvalidEdit)
+				return Transaction{}, txErr
+			}
+			toAdjustment = true
+			if oldTx.TypeID == 1 { // Expense: money out, so the delta is negative
+				amount := oldTx.Amount
+				if dto.Amount != nil {
+					amount = dto.Amount
+				}
+				dbDTO.Amount = new(big.Float).Neg(amount)
+			}
+		}
 		dbDTO.TypeID = &tt.ID
 
 		// Any non-transfer transaction cannot have destination.
@@ -463,12 +539,41 @@ func (s *Service) UpdateTransaction(ctx context.Context, id int, dto UpdateTrans
 	}
 
 	if dto.AccountDest != nil && *dto.AccountDest != "" {
-		acc, err := s.AccountRepo.GetAccountByName(*dto.AccountDest,ownerID)
+		// An unchanged name keeps the current destination: it can belong to another owner, and
+		// the source owner can have an account with the same name (for example a Pocket Valas).
+		current, err := s.Repository.GetTransactionByIDDTO(ctx, id)
 		if err != nil {
-			return Transaction{}, err
+			txErr = err
+			return Transaction{}, txErr
 		}
+		if oldTx.AccountDestID != nil && current.AccountDest != nil && current.AccountDest.Name == *dto.AccountDest {
+			dbDTO.AccountDestID = oldTx.AccountDestID
+		} else {
+			acc, err := s.AccountRepo.GetAccountByName(*dto.AccountDest, ownerID)
+			if err != nil {
+				txErr = err
+				return Transaction{}, txErr
+			}
+			dbDTO.AccountDestID = &acc.ID
+		}
+	}
 
-		dbDTO.AccountDestID = &acc.ID
+	// The amount is in the account's currency, so it cannot move to an account in another one.
+	if dbDTO.AccountID != nil && *dbDTO.AccountID != oldTx.AccountID {
+		oldCurrency, err := s.AccountRepo.GetCurrency(tx, oldTx.AccountID)
+		if err != nil {
+			txErr = err
+			return Transaction{}, txErr
+		}
+		newCurrency, err := s.AccountRepo.GetCurrency(tx, *dbDTO.AccountID)
+		if err != nil {
+			txErr = err
+			return Transaction{}, txErr
+		}
+		if oldCurrency != newCurrency {
+			txErr = fmt.Errorf("%w: cannot move a %s transaction to a %s account", ErrInvalidEdit, oldCurrency, newCurrency)
+			return Transaction{}, txErr
+		}
 	}
 
 	if dto.Category != nil && !isAdjustment {
@@ -513,6 +618,16 @@ func (s *Service) UpdateTransaction(ctx context.Context, id int, dto UpdateTrans
 		return Transaction{}, txErr
 	}
 
+	// A transfer between currencies holds two amounts fixed by the bank's exchange rate.
+	if oldTx.DestAmount != nil &&
+		((dbDTO.Amount != nil && dbDTO.Amount.Text('f', 2) != oldTx.Amount.Text('f', 2)) ||
+			(dbDTO.AccountID != nil && *dbDTO.AccountID != oldTx.AccountID) ||
+			(dbDTO.AccountDestID != nil && (oldTx.AccountDestID == nil || *dbDTO.AccountDestID != *oldTx.AccountDestID)) ||
+			(dbDTO.TypeID != nil && *dbDTO.TypeID != oldTx.TypeID)) {
+		txErr = fmt.Errorf("%w: a transfer between currencies keeps its amount, accounts and type; cancel it instead", ErrInvalidEdit)
+		return Transaction{}, txErr
+	}
+
 	logdr.Info("DBDTO Category", "ID", dbDTO.CategoryID)
 
 	// 3️⃣ Update transaction row
@@ -553,6 +668,10 @@ func (s *Service) UpdateTransaction(ctx context.Context, id int, dto UpdateTrans
 			return Transaction{}, txErr
 		}
 
+		if txErr = s.checkCurrencies(tx, updatedTx); txErr != nil {
+			return Transaction{}, txErr
+		}
+
 		// Reverse old balance
 		if isAdjustment { // UPDATED
 			txErr = s.AccountRepo.SubstractAccountBalance(tx, oldTx.AccountID, oldTx.Amount) // UPDATED
@@ -564,7 +683,7 @@ func (s *Service) UpdateTransaction(ctx context.Context, id int, dto UpdateTrans
 		}
 
 		// Apply new balance
-		if isAdjustment { // UPDATED
+		if isAdjustment || toAdjustment {
 			txErr = s.AccountRepo.AddAccountBalance(tx, updatedTx.AccountID, updatedTx.Amount) // UPDATED
 		} else { // UPDATED
 			txErr = s.applyBalance(tx, updatedTx)
@@ -590,6 +709,12 @@ func (s *Service) FindReversalTarget(ctx context.Context, ownerID int, accountNa
 		return 0, err
 	}
 	return s.Repository.FindReversalTarget(ctx, account.ID, amount.Text('f', 2), reversalDate.Format("2006-01-02"), description)
+}
+
+// DescribeExpense sets the description of the owner's Expense with this merchant text (upper case),
+// exact amount and trade date. It returns 0 when nothing matches.
+func (s *Service) DescribeExpense(ctx context.Context, ownerID int, merchant, amount string, tradeDate time.Time, description string) (int, error) {
+	return s.Repository.DescribeExpense(ctx, ownerID, merchant, amount, tradeDate.Format("2006-01-02"), description)
 }
 
 // CancelTransaction soft-deletes a transaction: it reverses the balance effect
@@ -770,6 +895,9 @@ func (s *Service) SplitTransaction(ctx context.Context, id int, req SplitRequest
 	}
 	if t.TypeID != 1 { // Expense
 		return SplitResult{}, fmt.Errorf("%w: only an Expense can be split", ErrInvalidEdit)
+	}
+	if err := s.requireIDR(tx, t.AccountID); err != nil {
+		return SplitResult{}, err
 	}
 
 	total := t.Amount.Text('f', 2)
@@ -957,6 +1085,13 @@ func (s *Service) RepayReceivable(ctx context.Context, receivableID int, req Rep
 	}
 	if err := s.AccountRepo.AddAccountBalance(tx, req.AccountID, balanceDelta); err != nil {
 		return RepayResult{}, err
+	}
+	currency, err := s.AccountRepo.GetCurrency(tx, req.AccountID)
+	if err != nil {
+		return RepayResult{}, err
+	}
+	if currency != accounts.CurrencyIDR {
+		return RepayResult{}, fmt.Errorf("%w: a repayment must go to an IDR account", ErrInvalidEdit)
 	}
 	negative := new(big.Rat).Neg(amountRat).FloatString(2)
 	if _, err := s.ReceivableRepo.AddEntryTx(ctx, tx, rec.ID, adjID, receivables.KindRepayment, negative, description); err != nil {

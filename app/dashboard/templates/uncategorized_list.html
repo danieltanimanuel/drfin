@@ -14,7 +14,7 @@
                 <div>{{.Description}}</div>
                 <div class="cell-sub">{{if .OwnerName}}{{.OwnerName}} · {{end}}{{.Account.Name}}</div>
               </td>
-              <td class="uncat-amount">Rp. {{formatNumber .Amount}}</td>
+              <td class="uncat-amount num">{{formatNumber .Amount}}</td>
               <td>
                 <select class="uncat-category" data-id="{{.ID}}" aria-label="Category">
                   <option value="">Choose…</option>
@@ -28,7 +28,9 @@
       </table>
     </div>
   {{else}}
-    <p class="muted">Nothing to categorize.</p>
+    <div class="empty-state">Nothing to categorize.</div>
   {{end}}
-  <button type="button" id="uncat-close" class="btn">Close</button>
+  <div class="popup-foot">
+    <button type="button" id="uncat-close" class="btn">Close</button>
+  </div>
 </div>

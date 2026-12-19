@@ -6,11 +6,11 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/gorilla/mux"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"log" 
+	"github.com/gorilla/mux"
+	"log"
 	"strconv"
 )
 
@@ -28,6 +28,8 @@ func (h *Handler) RegisterHandler(r *mux.Router) {
 	r.HandleFunc("/scan-email", h.scanEmail).Methods("POST")
 	r.HandleFunc("/scan-email/status", h.syncStatus).Methods("GET")
 	r.HandleFunc("/scan-email/last", h.lastSync).Methods("GET")
+	r.HandleFunc("/scan-email/runs", h.syncRuns).Methods("GET")
+	r.HandleFunc("/scan-email/runs/{id:[0-9]+}", h.syncRun).Methods("GET")
 }
 
 func (h *Handler) scanEmail(w http.ResponseWriter, r *http.Request) {
@@ -39,7 +41,6 @@ func (h *Handler) scanEmail(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid owner id", http.StatusBadRequest)
 		return
 	}
-
 
 	results, err := h.service.SyncOwners(ctx, ownerIDs)
 	if err != nil {

@@ -1,0 +1,158 @@
+/* Design tokens. Source of truth: DESIGN.md. Load this file first. */
+
+:root {
+  color-scheme: light dark;
+
+  /* Neutrals and brand */
+  --color-bg: #F8FAFC;
+  --color-surface: #FFFFFF;
+  --color-surface-2: #F1F5F9;
+  --color-text: #0F172A;
+  --color-text-muted: #475569;
+  --color-text-subtle: #64748B;
+  --color-border: #E2E8F0;
+  --color-border-strong: #64748B;
+  --color-primary: #1E40AF;
+  --color-primary-hover: #1E3A8A;
+  --color-on-primary: #FFFFFF;
+  --color-primary-soft: #EFF6FF;
+  --color-focus: #2563EB;
+  --color-overlay: rgba(15, 23, 42, .5);
+
+  /* Semantic */
+  --color-income: #047857;
+  --color-income-soft: #ECFDF5;
+  --color-expense: #B91C1C;
+  --color-expense-soft: #FEF2F2;
+  --color-warning: #92400E;
+  --color-warning-soft: #FFFBEB;
+  --color-neutral: #475569;
+
+  /* Account group accents (decorative only) */
+  --group-cash: #5B7C99;
+  --group-debit: #2F5BEA;
+  --group-credit: #8A5CC2;
+  --group-emoney: #0E8A8A;
+  --group-ewallet: #D17A22;
+  --group-debt: #9A4D6E;
+  --group-loan: #7A6A2F;
+  --group-saving: #3D6B8C;
+  --group-other: #6B7280;
+
+  /* Chart slices: fixed order, checked for color-blind separation */
+  --chart-1: #257DE0;
+  --chart-2: #F47230;
+  --chart-3: #00B894;
+  --chart-4: #F2A600;
+  --chart-5: #EE7FAC;
+  --chart-6: #008A17;
+  --chart-7: #6A4CE2;
+  --chart-other: #6B7280;
+
+  /* Typography */
+  --font-sans: "Fira Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --text-xs: 12px;   --leading-xs: 16px;
+  --text-sm: 14px;   --leading-sm: 20px;
+  --text-base: 16px; --leading-base: 24px;
+  --text-lg: 18px;   --leading-lg: 28px;
+  --text-xl: 20px;   --leading-xl: 28px;
+  --text-2xl: 24px;  --leading-2xl: 32px;
+  --text-3xl: 30px;  --leading-3xl: 36px;
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Radius, shadow, motion, layers */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-full: 9999px;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, .06);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, .10);
+  --shadow-lg: 0 16px 40px rgba(15, 23, 42, .18);
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --ease: cubic-bezier(.2, 0, 0, 1);
+  --z-sticky: 10;
+  --z-overlay: 40;
+  --z-modal: 50;
+  --z-toast: 60;
+
+  /* Control sizes */
+  --control-h: 40px;
+  --control-h-sm: 32px;
+
+  /* Legacy names used by dashboard.css; they follow the tokens above. */
+  --bg: var(--color-bg);
+  --surface: var(--color-surface);
+  --line: var(--color-border);
+  --text: var(--color-text);
+  --muted: var(--color-text-muted);
+  --income: var(--color-income);
+  --income-bg: var(--color-income-soft);
+  --expense: var(--color-expense);
+  --expense-bg: var(--color-expense-soft);
+  --neutral: var(--color-neutral);
+  --neutral-bg: var(--color-surface-2);
+  --accent: var(--color-primary);
+  --radius: var(--radius-md);
+  --gap: var(--space-4);
+}
+
+@media (pointer: coarse) {
+  :root { --control-h: 44px; }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #0F172A;
+    --color-surface: #1E293B;
+    --color-surface-2: #273449;
+    --color-text: #F1F5F9;
+    --color-text-muted: #94A3B8;
+    --color-text-subtle: #94A3B8;
+    --color-border: rgba(255, 255, 255, .08);
+    --color-border-strong: #64748B;
+    --color-primary: #60A5FA;
+    --color-primary-hover: #93C5FD;
+    --color-on-primary: #0F172A;
+    --color-primary-soft: rgba(96, 165, 250, .14);
+    --color-focus: #93C5FD;
+    --color-overlay: rgba(2, 6, 23, .7);
+
+    --color-income: #34D399;
+    --color-income-soft: rgba(52, 211, 153, .12);
+    --color-expense: #F87171;
+    --color-expense-soft: rgba(248, 113, 113, .12);
+    --color-warning: #FBBF24;
+    --color-warning-soft: rgba(251, 191, 36, .12);
+    --color-neutral: #94A3B8;
+
+    --chart-1: #338CED;
+    --chart-2: #E76624;
+    --chart-3: #00A888;
+    --chart-4: #D28E05;
+    --chart-5: #E24D8B;
+    --chart-6: #0AAC23;
+    --chart-7: #9887EF;
+    --chart-other: #94A3B8;
+
+    --shadow-sm: none;
+    --shadow-md: 0 0 0 1px rgba(255, 255, 255, .08);
+    --shadow-lg: 0 0 0 1px rgba(255, 255, 255, .10);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+  }
+}

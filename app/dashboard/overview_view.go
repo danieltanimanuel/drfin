@@ -54,10 +54,11 @@ type OverviewView struct {
 }
 
 type BalanceBlock struct {
-	Title  string
-	Hint   string
-	Total  *big.Float
-	Groups []GroupSubtotalView
+	Title    string
+	Hint     string
+	Currency string // label before the total: "Rp." or a currency code
+	Total    *big.Float
+	Groups   []GroupSubtotalView
 }
 
 type GroupSubtotalView struct {
@@ -78,6 +79,7 @@ type AccountCardView struct {
 	Name            string
 	GroupName       string
 	Class           string
+	Currency        string // code shown before the balance; empty for IDR
 	Balance         *big.Float
 	ShowCredit      bool
 	CreditLimit     *big.Float
@@ -250,6 +252,7 @@ func groupClass(id int) string {
 	}
 }
 
+// groupAccounts totals only the IDR accounts of each group; foreign ones are listed, not added.
 func groupAccounts(accs []accounts.AccountDTO) []*accountGroup {
 	byID := make(map[int]*accountGroup)
 	var list []*accountGroup
@@ -264,7 +267,9 @@ func groupAccounts(accs []accounts.AccountDTO) []*accountGroup {
 			byID[g.ID] = g
 			list = append(list, g)
 		}
-		g.Total.Add(g.Total, moneyRat(a.Balance))
+		if a.Currency == accounts.CurrencyIDR {
+			g.Total.Add(g.Total, moneyRat(a.Balance))
+		}
 		g.Accounts = append(g.Accounts, a)
 	}
 	sort.SliceStable(list, func(i, j int) bool {
@@ -276,6 +281,34 @@ func groupAccounts(accs []accounts.AccountDTO) []*accountGroup {
 // ----------------------
 // Builders
 // ----------------------
+
+// foreignBlocks returns one block per foreign currency, ordered by code. Nothing is converted.
+func foreignBlocks(accs []accounts.AccountDTO) []BalanceBlock {
+	totals := map[string]*big.Rat{}
+	var codes []string
+	for _, a := range accs {
+		if a.Currency == accounts.CurrencyIDR {
+			continue
+		}
+		if totals[a.Currency] == nil {
+			totals[a.Currency] = new(big.Rat)
+			codes = append(codes, a.Currency)
+		}
+		totals[a.Currency].Add(totals[a.Currency], moneyRat(a.Balance))
+	}
+	sort.Strings(codes)
+
+	var blocks []BalanceBlock
+	for _, code := range codes {
+		blocks = append(blocks, BalanceBlock{
+			Title:    code + " holdings",
+			Hint:     "Foreign currency, not included in the Rp. totals",
+			Currency: code,
+			Total:    ratFloat(totals[code]),
+		})
+	}
+	return blocks
+}
 
 // buildOverview never adds balances of different kinds together: available
 // funds, money owed to you (Loan) and money you owe (Credit, Debt) are
@@ -314,9 +347,11 @@ func buildOverview(now time.Time, income, expense *big.Rat, accs []accounts.Acco
 		if len(b.block.Groups) == 0 && kind != kindAvailable {
 			continue
 		}
+		b.block.Currency = "Rp."
 		b.block.Total = ratFloat(b.total)
 		view.Blocks = append(view.Blocks, b.block)
 	}
+	view.Blocks = append(view.Blocks, foreignBlocks(accs)...)
 	return view
 }
 
@@ -337,6 +372,9 @@ func buildAccountSections(accs []accounts.AccountDTO) []AccountSectionView {
 				GroupName: g.Name,
 				Class:     sec.Class,
 				Balance:   a.Balance,
+			}
+			if a.Currency != accounts.CurrencyIDR {
+				card.Currency = a.Currency
 			}
 			// Credit balances are stored negative (amount owed), so the
 			// available credit is limit + balance.

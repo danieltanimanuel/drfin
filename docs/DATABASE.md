@@ -6,17 +6,18 @@ The application uses PostgreSQL through `database/sql` and `github.com/lib/pq`. 
 
 | Table | Purpose | Key fields observed |
 |---|---|---|
-| `accounts` | Tracked accounts/wallets/cash/credit accounts | `id`, `name`, `balance numeric(24,2)`, `account_group_id`, `status`, `account_number`, `credit_limit`, `owner_id` |
+| `accounts` | Tracked accounts/wallets/cash/credit accounts | `id`, `name`, `balance numeric(24,2)`, `account_group_id`, `status`, `account_number`, `credit_limit`, `owner_id`, `currency` (default `IDR`; a Pocket Valas shares the `account_number` of its main account, so look up by number **and** currency) |
 | `account_groups` | Account classification | `id`, `name` |
 | `categories` | Transaction categories | `id`, `name` |
 | `transaction_types` | Expense/Income/Transfer/etc. | `id`, `name` |
-| `transactions` | Financial activity | `id`, `parent_id`, `trade_date`, `type_id`, `category_id`, `account_id`, `account_dest_id`, `amount numeric(24,2)`, `status`, `source`, timestamps |
+| `transactions` | Financial activity | `id`, `parent_id`, `trade_date`, `type_id`, `category_id`, `account_id`, `account_dest_id`, `amount numeric(24,2)`, `dest_amount numeric(24,2)` (set only for a transfer between currencies: what the destination receives), `status`, `source`, timestamps |
 | `last_email` | Gmail sync checkpoint, one row per owner | `message_id`, `internal_date`, `owner_id` |
 | `processed_gmail_messages` | Per-message processing state | `owner_id`, Gmail message ID, internal date, transaction ID, status, error, processed timestamp |
 | `owned_account` | Account labels/numbers used by older logic/data | `account_label`, `account_number`. Not referenced by the current code; unchanged by multi-owner |
 | `users` | Owner registry (see `docs/MULTI_OWNER.md`) | `id`, `email` (unique), `name`, `bank_holder_name` |
 | `users_token` | Token table in config SQL | Unused; its `varchar(50)` columns cannot hold OAuth tokens. Tokens live in `tokens/<owner_id>.json` |
 | `category_rule_runs`, `category_rule_run_items` | History of rules applied to existing transactions (`category_rule_runs.sql`) | run time, `owner_id` (null = all), count; items are copies of the changed transactions |
+| `fx_rates` | Latest exchange rate per currency and source (`assets_phase7.sql`) | `currency`, `source` (`BCA`, `Market`), `buy`, `sell` in rupiah per unit, `quoted_at` (text from the source), `fetched_at` |
 
 ## Relationships
 

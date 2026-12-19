@@ -1,155 +1,136 @@
-<h3>Edit Transaction #{{.Transaction.ID}}</h3>
+<h2>Edit transaction #{{.Transaction.ID}}</h2>
 
-<div class="txn-summary">
-    <p><strong>Description:</strong> {{.Transaction.Description}}</p>
-    <p><strong>Amount:</strong> Rp. {{formatNumber .Transaction.Amount}}</p>
-    {{if ne .Transaction.Type.Name "Adjustment"}}
-        <p><strong>Category:</strong> {{.Transaction.Category.Name}}</p>
+<dl class="txn-summary">
+    <div><dt>Description</dt><dd>{{.Transaction.Description}}</dd></div>
+    <div><dt>Amount</dt><dd class="tabular">{{if eq .Transaction.Currency "IDR"}}Rp.{{else}}{{.Transaction.Currency}}{{end}} {{formatNumber .Transaction.Amount}}</dd></div>
+    {{if .Transaction.DestAmount}}
+        <div><dt>Received</dt><dd class="tabular">{{.Transaction.DestCurrency}} {{formatNumber .Transaction.DestAmount}}</dd></div>
     {{end}}
-    <p><strong>Account:</strong> {{.Transaction.Account.Name}}</p>
-
+    <div><dt>Type</dt><dd>{{.Transaction.Type.Name}}</dd></div>
+    <div><dt>Date</dt><dd>{{formatDate .Transaction.TradeDate}}</dd></div>
+    <div><dt>Account</dt><dd>{{.Transaction.Account.Name}}</dd></div>
     {{if .Transaction.AccountDest}}
-        <p>
-            <strong>Destination:</strong>
-            {{.Transaction.AccountDest.Name}}
-        </p>
+        <div><dt>Destination</dt><dd>{{.Transaction.AccountDest.Name}}</dd></div>
     {{end}}
+    {{if ne .Transaction.Type.Name "Adjustment"}}
+        <div><dt>Category</dt><dd>{{.Transaction.Category.Name}}</dd></div>
+    {{end}}
+</dl>
 
-    <p><strong>Type:</strong> {{.Transaction.Type.Name}}</p>
-    <p><strong>Date:</strong> {{formatDate .Transaction.TradeDate}}</p>
-</div>
-
-{{if and (eq .Transaction.Type.Name "Expense") (ne .Transaction.Status "Cancelled")}}
-    <button type="button" class="btn to-asset-btn" data-id="{{.Transaction.ID}}" data-owner="{{.OwnerID}}" data-amount="{{.Transaction.AmountPlain}}">Move to asset</button>
+{{if and (eq .Transaction.Type.Name "Expense") (eq .Transaction.Currency "IDR") (ne .Transaction.Status "Cancelled")}}
+    <div class="txn-extra-actions">
+        <button type="button" class="btn btn-sm to-asset-btn" data-id="{{.Transaction.ID}}" data-owner="{{.OwnerID}}" data-amount="{{.Transaction.AmountPlain}}">Move to asset</button>
+    </div>
 {{end}}
 {{if and (eq .Transaction.Type.Name "Income") (ne .Transaction.Status "Cancelled")}}
-    <button type="button" class="btn sell-asset-btn" data-id="{{.Transaction.ID}}" data-owner="{{.OwnerID}}" data-amount="{{.Transaction.AmountPlain}}">Sell from asset</button>
+    <div class="txn-extra-actions">
+        <button type="button" class="btn btn-sm sell-asset-btn" data-id="{{.Transaction.ID}}" data-owner="{{.OwnerID}}" data-amount="{{.Transaction.AmountPlain}}">Sell from asset</button>
+        <button type="button" class="btn btn-sm coupon-btn" data-id="{{.Transaction.ID}}" data-owner="{{.OwnerID}}" data-amount="{{.Transaction.AmountPlain}}">Coupon from bond</button>
+    </div>
 {{end}}
 
-<hr/>
+<form id="edit-form" class="form-stack" data-id="{{.Transaction.ID}}">
 
-<form id="edit-form" data-id="{{.Transaction.ID}}">
+    <div class="form-row">
+        <div class="field">
+            <label for="transaction-type">Type</label>
+            {{$canAdjust := or (eq .Transaction.Type.Name "Expense") (eq .Transaction.Type.Name "Income")}}
+            <select name="type" id="transaction-type"{{if $canAdjust}} aria-describedby="edit-type-help"{{end}}>
+                {{range .TransactionTypes}}
+                    <option
+                        value="{{.Name}}"
+                        {{if eq .ID $.Transaction.Type.ID}}selected{{end}}>
+                        {{.Name}}
+                    </option>
+                {{end}}
+            </select>
+            {{if $canAdjust}}
+                <small id="edit-type-help" class="field-help">Adjustment: not counted as income or expense. Keep the amount positive; the account balance stays the same. Cannot be changed back.</small>
+            {{end}}
+        </div>
+        <div class="field">
+            <label for="edit-trade-date">Trade date</label>
+            <input type="datetime-local" id="edit-trade-date" name="trade_date" value="{{.Transaction.TradeDate.Format "2006-01-02T15:04"}}" />
+        </div>
+    </div>
 
-    <label>Type</label>
-
-    <select name="type" id="transaction-type">
-        {{range .TransactionTypes}}
-            <option
-                value="{{.Name}}"
-                {{if eq .ID $.Transaction.Type.ID}}selected{{end}}>
-                {{.Name}}
-            </option>
-        {{end}}
-    </select>
-
-    <br/><br/>
-
-    <label>Account</label>
-
-    <select name="account">
-        {{range .Accounts}}
-            <option
-                value="{{.Name}}"
-                {{if eq .Name $.Transaction.Account.Name}}selected{{end}}>
-                {{.Name}}
-            </option>
-        {{end}}
-    </select>
-
-    <br/><br/>
-
-    <div id="destination-account-container">
-
-        <label>Destination Account</label>
-
-        <select name="account_dest" id="account-dest">
-
-            <option value="">
-                -- Select destination --
-            </option>
-
+    <div class="field">
+        <label for="edit-account">Account</label>
+        <select name="account" id="edit-account">
             {{range .Accounts}}
                 <option
                     value="{{.Name}}"
-                    {{if and $.Transaction.AccountDest (eq .Name $.Transaction.AccountDest.Name)}}selected{{end}}>
+                    {{if eq .Name $.Transaction.Account.Name}}selected{{end}}>
                     {{.Name}}
                 </option>
             {{end}}
-
         </select>
+    </div>
 
-        <button
-            type="button"
-            id="new-receivable-btn">
-            + New Receivable
-        </button>
-
-        <div id="new-receivable-form" style="display: none; margin-top: 10px;">
-
-            <label>Receivable Name</label>
-
-            <input
-                type="text"
-                id="new-receivable-name"
-                placeholder="e.g. John"
-            />
-
-            <button type="button" id="create-receivable-btn">
-                Create
-            </button>
-
-            <button type="button" id="cancel-receivable-btn">
-                Cancel
-            </button>
-
+    <div id="destination-account-container">
+        <div class="field">
+            <label for="account-dest">Destination account</label>
+            <div class="field-inline">
+                <select name="account_dest" id="account-dest">
+                    <option value="">
+                        -- Select destination --
+                    </option>
+                    {{range .Accounts}}
+                        <option
+                            value="{{.Name}}"
+                            {{if and $.Transaction.AccountDest (eq .Name $.Transaction.AccountDest.Name)}}selected{{end}}>
+                            {{.Name}}
+                        </option>
+                    {{end}}
+                </select>
+                <button type="button" id="new-receivable-btn" class="btn">+ New receivable</button>
+            </div>
         </div>
 
+        <div id="new-receivable-form" class="inset-form" style="display: none;">
+            <div class="field">
+                <label for="new-receivable-name">Receivable name</label>
+                <div class="field-inline">
+                    <input
+                        type="text"
+                        id="new-receivable-name"
+                        placeholder="e.g. John"
+                    />
+                    <button type="button" id="cancel-receivable-btn" class="btn">Cancel</button>
+                    <button type="button" id="create-receivable-btn" class="btn btn-primary">Create</button>
+                </div>
+            </div>
+        </div>
     </div>
-    
-
-    <br/><br/>
 
     <div id="category-container"{{if eq .Transaction.Type.Name "Adjustment"}} style="display:none;"{{end}}>
-
-        <label>Category</label>
-
-        <select name="category">
-
-            {{range .Categories}}
-                <option
-                    value="{{.Name}}"
-                    {{if eq .ID $.Transaction.Category.ID}}selected{{end}}>
-                    {{.Name}}
-                </option>
-            {{end}}
-
-        </select>
-
-        <br/><br/>
-
+        <div class="field">
+            <label for="edit-category">Category</label>
+            <select name="category" id="edit-category">
+                {{range .Categories}}
+                    <option
+                        value="{{.Name}}"
+                        {{if eq .ID $.Transaction.Category.ID}}selected{{end}}>
+                        {{.Name}}
+                    </option>
+                {{end}}
+            </select>
+        </div>
     </div>
 
-    <label>Trade Date</label>
-    <input type="datetime-local" name="trade_date" value="{{.Transaction.TradeDate.Format "2006-01-02T15:04"}}" /> <!-- UPDATED -->
+    <div class="field">
+        <label for="edit-amount">Amount</label>
+        <input type="number" step="0.01" id="edit-amount" name="amount" class="input-amount" value="{{.Transaction.AmountPlain}}" required />
+    </div>
 
-    <br/><br/>
+    <div class="field">
+        <label for="edit-description">Description</label>
+        <textarea id="edit-description" name="description" rows="3">{{.Transaction.Description}}</textarea>
+    </div>
 
-    <label>Amount</label>
-    <input type="number" step="0.01" name="amount" value="{{.Transaction.AmountPlain}}" required /> <!-- UPDATED -->
-
-    <br/><br/>
-
-    <label>Description</label>
-    <textarea name="description">{{.Transaction.Description}}</textarea> <!-- UPDATED -->
-
-    <br/><br/>
-
-    <button type="submit">Save</button>
-
-    <button
-        type="button"
-        onclick="closeModal()">
-        Cancel
-    </button>
+    <div class="modal-actions">
+        <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+    </div>
 
 </form>

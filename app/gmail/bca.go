@@ -3,6 +3,7 @@ package gmail
 import (
 	"context"
 	"database/sql"
+	"drfin/app/accounts"
 	"drfin/app/categoryrules"
 	"drfin/app/transactions"
 	"errors"
@@ -40,7 +41,7 @@ var maskedSourceRe = regexp.MustCompile(`^(\d{4})[xX*]+(\d{2})$`)
 func (s *Service) accountForVirtualAccount(ownerID int, sourceOfFund string) (string, error) {
 	sourceOfFund = strings.TrimSpace(sourceOfFund)
 	if m := maskedSourceRe.FindStringSubmatch(sourceOfFund); m != nil {
-		names, err := s.accountService.FindAccountNamesByNumberMask(ownerID, m[1], m[2])
+		names, err := s.accountService.FindAccountNamesByNumberMask(ownerID, m[1], m[2], accounts.CurrencyIDR)
 		if err != nil {
 			return "", err
 		}
@@ -61,6 +62,10 @@ func (s *Service) accountForVirtualAccount(ownerID int, sourceOfFund string) (st
 
 func (s *Service) handleTransaksiBCA(ctx context.Context, data *GmailExtractedData) error {
 	mapData := toMap(data.DetailTransaction)
+	// A failed transaction moved no money.
+	if strings.EqualFold(strings.TrimSpace(mapData["Status"]), "Failed") {
+		return fmt.Errorf("%w: transaction status is Failed", ErrSkipEmail)
+	}
 	tradeDate, err := ParseDate(mapData["Transaction Date"], EmailTitleTransaksiBCA)
 	if err != nil {
 		return err
@@ -74,21 +79,10 @@ func (s *Service) handleTransaksiBCA(ctx context.Context, data *GmailExtractedDa
 
 	switch transactionType {
 	case "Transfer to BCA Account":
-		amount, ok := ParseAmount(mapData["Transfer Amount"], EmailTitleTransaksiBCA)
-		if !ok {
-			return fmt.Errorf("%f invalid number format", amount)
-		}
-		dto := &transactions.CreateTransactionDTO{
-			TradeDate:   tradeDate,
-			Type:        "Expense",
-			Category:    "Unknown",
-			Account:     "Tahapan Gold",
-			Amount:      amount,
-			Description: "Transfer ke " + mapData["Beneficiary Name"],
-			Status:      "Waiting",
-			Source:      "Email",
-		}
-		return s.saveTransaction(ctx, data, dto)
+		return s.handleBCATransfer(ctx, data, mapData, tradeDate)
+
+	case "Transfer to BLU BY BCA DIGITAL":
+		return s.handleBCAToBlu(ctx, data, mapData, tradeDate)
 
 	case "QRIS Payment":
 		amount, ok := ParseAmount(mapData["Total Payment"], EmailTitleTransaksiBCA)
@@ -181,11 +175,14 @@ func (s *Service) handleTransaksiBCA(ctx context.Context, data *GmailExtractedDa
 		return s.saveTransaction(ctx, data, dto)
 
 	case "Pocket Transaction":
+		if strings.EqualFold(strings.TrimSpace(mapData["Status"]), pocketCreatedStatus) {
+			return s.handlePocketCreation(ctx, data, mapData, tradeDate)
+		}
 		dto, err := buildPocketTransferDTO(mapData, tradeDate)
 		if err != nil {
 			return err
 		}
 		return s.saveTransaction(ctx, data, dto)
 	}
-	return nil
+	return fmt.Errorf("unrecognized BCA transaction type %q", transactionType)
 }

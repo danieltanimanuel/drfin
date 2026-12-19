@@ -1,0 +1,29 @@
+<p class="muted sched-sync">
+  {{range $i, $s := .Sync}}{{if $i}} · {{end}}{{$s.Name}}: synced {{$s.LastSync}}{{if $s.Error}} <span class="neg" title="{{$s.Error}}">(last sync failed)</span>{{end}}{{end}}
+</p>
+<div class="sched-week">
+  {{range .Days}}
+  <div class="sched-day">
+    <h3>{{.Label}}</h3>
+    {{range .Owners}}
+    <div class="sched-owner">
+      <span class="sched-owner-name">{{.Name}}</span>
+      {{if not .Items}}<p class="muted">{{if .Shared}}Nothing{{else}}Free{{end}}</p>{{end}}
+      <ul class="sched-items">
+        {{range .Items}}
+        <li class="sched-item{{if .Clash}} is-clash{{end}}{{if .BothBusy}} is-both{{end}}{{if .Together}} is-together{{end}}">
+          <span class="sched-time">{{if .AllDay}}all day{{else}}{{.Time}}{{end}}</span>
+          <span>{{.Summary}}</span>
+          {{if .Category}}<span class="badge">{{.Category}}</span>{{end}}
+          {{if .Together}}<span class="badge badge-income">together</span>{{end}}
+          {{if .Clash}}<span class="badge badge-expense">double-booked</span>{{end}}
+          {{if .BothBusy}}<span class="badge badge-warning">both busy</span>{{end}}
+        </li>
+        {{end}}
+      </ul>
+    </div>
+    {{end}}
+  </div>
+  {{end}}
+</div>
+<p class="muted sched-legend"><span class="sched-swatch is-clash"></span> double-booked <span class="sched-swatch is-both"></span> both busy at the same time <span class="sched-swatch is-together"></span> together</p>

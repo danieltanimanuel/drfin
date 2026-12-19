@@ -1,6 +1,8 @@
 package gmail
 
 import (
+	"context"
+	"drfin/app/accounts"
 	"drfin/app/transactions"
 	"fmt"
 	"strings"
@@ -10,6 +12,9 @@ import (
 const (
 	mainAccountName  = "Tahapan Gold"
 	pocketAccountPfx = "MyBCAPocket "
+
+	pocketCreatedStatus  = "Pocket Creation Successful"
+	pocketAccountGroupID = 2 // Debit
 )
 
 func pocketAccountName(pocket string) (string, error) {
@@ -76,4 +81,60 @@ func buildPocketTransferDTO(m map[string]string, tradeDate time.Time) (*transact
 		Status:      "Waiting",
 		Source:      "Email",
 	}, nil
+}
+
+// handlePocketCreation creates the account of a new BCA pocket and moves the
+// initial deposit into it from Tahapan Gold. The account starts at 0 so the
+// deposit is counted once. A zero deposit creates the account only.
+func (s *Service) handlePocketCreation(ctx context.Context, data *GmailExtractedData, m map[string]string, tradeDate time.Time) error {
+	// Validate everything before writing.
+	name, err := pocketAccountName(m["Pocket Name"])
+	if err != nil {
+		return err
+	}
+	deposit := strings.TrimSpace(m["Initial Deposit"])
+	if len(deposit) < 5 { // ParseAmount slices the string
+		return fmt.Errorf("pocket creation: missing initial deposit")
+	}
+	amount, ok := ParseAmount(deposit, EmailTitleTransaksiBCA)
+	if !ok || amount.Sign() < 0 {
+		return fmt.Errorf("pocket creation: invalid initial deposit format")
+	}
+
+	// Reuse an existing account: created by hand, or by an earlier attempt whose transfer failed.
+	existing, err := s.accountService.GetAllAccounts(&data.OwnerID)
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, a := range existing {
+		if strings.EqualFold(a.Name, name) {
+			name, found = a.Name, true
+			break
+		}
+	}
+	if !found {
+		if _, err := s.accountService.CreateAccount(ctx, accounts.CreateAccountRequest{
+			Name:           name,
+			AccountGroupID: pocketAccountGroupID,
+			OwnerID:        data.OwnerID,
+		}); err != nil {
+			return fmt.Errorf("pocket creation: %w", err)
+		}
+	}
+
+	if amount.Sign() == 0 {
+		return nil
+	}
+	return s.saveTransaction(ctx, data, &transactions.CreateTransactionDTO{
+		TradeDate:   tradeDate,
+		Type:        "Transfer",
+		Category:    "Unknown",
+		Account:     mainAccountName,
+		AccountDest: name,
+		Amount:      amount,
+		Description: "Pocket: " + mainAccountName + " -> " + strings.TrimPrefix(name, pocketAccountPfx),
+		Status:      "Waiting",
+		Source:      "Email",
+	})
 }

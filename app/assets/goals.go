@@ -6,14 +6,19 @@ import (
 	"fmt"
 	"math/big"
 	"strings"
+	"time"
 
 	"drfin/app/accounts"
 )
 
-var ErrGoalExists = errors.New("a goal with this name already exists")
+var (
+	ErrGoalExists   = errors.New("a goal with this name already exists")
+	ErrGoalNotFound = errors.New("goal not found")
+)
 
 // Goal is one savings purpose with what currently counts toward it. Money amounts
-// are 2-decimal strings; Target and Percent are empty without a target.
+// are 2-decimal strings; Target and Percent are empty without a target. Remaining,
+// MonthsLeft and Monthly are the savings plan, set only with a target and a date.
 type Goal struct {
 	ID       int          `json:"id"`
 	Name     string       `json:"name"`
@@ -23,6 +28,11 @@ type Goal struct {
 	Total    string       `json:"total"`
 	Percent  string       `json:"percent"`
 	Sources  []GoalSource `json:"sources"`
+
+	TargetDate string `json:"target_date"` // YYYY-MM-DD, empty = none
+	Remaining  string `json:"remaining"`   // still to save, from all owners' money
+	MonthsLeft int    `json:"months_left"` // 0 once the date has passed
+	Monthly    string `json:"monthly"`
 }
 
 // GoalSource is a bank account linked to a goal.
@@ -30,15 +40,25 @@ type GoalSource struct {
 	AccountID int    `json:"account_id"`
 	OwnerID   int    `json:"owner_id"`
 	Name      string `json:"name"`
-	Amount    string `json:"amount"`  // allocated; empty = the rest of the balance
-	Counted   string `json:"counted"` // never more than the balance holds
+	Currency  string `json:"currency"`
+	Amount    string `json:"amount"`    // allocated, in Currency; empty = the rest of the balance
+	Counted   string `json:"counted"`   // in Currency, never more than the balance holds
+	Rupiah    string `json:"rupiah"`    // Counted in rupiah, as added to the goal
+	Converted bool   `json:"converted"` // false = no exchange rate, nothing added
+}
+
+// GoalLink is a holding or account of any owner that deleting the goal would unlink.
+type GoalLink struct {
+	OwnerID int    `json:"owner_id"`
+	Name    string `json:"name"`
 }
 
 type FundingAccount struct {
-	ID      int    `json:"id"`
-	OwnerID int    `json:"owner_id"`
-	Name    string `json:"name"`
-	Balance string `json:"balance"`
+	ID       int    `json:"id"`
+	OwnerID  int    `json:"owner_id"`
+	Name     string `json:"name"`
+	Balance  string `json:"balance"` // in Currency
+	Currency string `json:"currency"`
 }
 
 type allocation struct {
@@ -63,8 +83,8 @@ type GoalRequest struct {
 }
 
 type TargetRequest struct {
-	OwnerID int    `json:"owner_id"`
-	Amount  string `json:"amount"` // empty removes the target
+	Amount     string `json:"amount"`      // empty removes the target
+	TargetDate string `json:"target_date"` // YYYY-MM-DD, empty removes it
 }
 
 type AllocationRequest struct {
@@ -112,10 +132,6 @@ func (s *Service) ListGoals(ctx context.Context, ownerID *int) (GoalList, error)
 	if err != nil {
 		return GoalList{}, err
 	}
-	targets, err := s.repo.ListTargets(ctx, ownerID)
-	if err != nil {
-		return GoalList{}, err
-	}
 	items, err := s.repo.List(ctx, ownerID)
 	if err != nil {
 		return GoalList{}, err
@@ -128,8 +144,42 @@ func (s *Service) ListGoals(ctx context.Context, ownerID *int) (GoalList, error)
 	if err != nil {
 		return GoalList{}, err
 	}
-	if err := fillGoals(goals, targets, items, funding, allocations); err != nil {
+	rates, err := s.repo.ListRates(ctx)
+	if err != nil {
 		return GoalList{}, err
+	}
+	currencies := make([]string, 0, len(rates))
+	for _, x := range rates {
+		currencies = append(currencies, x.Currency)
+	}
+	prices, err := new(NetWorth).setRates(currencies, rates) // the same prices as the net worth
+	if err != nil {
+		return GoalList{}, err
+	}
+	// The target is shared, so the savings plan counts every owner's money.
+	shared := goals
+	if ownerID != nil {
+		shared = append([]Goal(nil), goals...)
+		allItems, err := s.repo.List(ctx, nil)
+		if err != nil {
+			return GoalList{}, err
+		}
+		allFunding, err := s.repo.ListFundingAccounts(ctx, nil)
+		if err != nil {
+			return GoalList{}, err
+		}
+		if err := fillGoals(shared, allItems, allFunding, allocations, prices); err != nil {
+			return GoalList{}, err
+		}
+	}
+	if err := fillGoals(goals, items, funding, allocations, prices); err != nil {
+		return GoalList{}, err
+	}
+	now := time.Now()
+	for i := range goals {
+		if err := planSavings(&goals[i], shared[i].Total, now); err != nil {
+			return GoalList{}, err
+		}
 	}
 	return GoalList{Goals: goals, Accounts: funding}, nil
 }
@@ -137,7 +187,8 @@ func (s *Service) ListGoals(ctx context.Context, ownerID *int) (GoalList, error)
 // fillGoals computes the progress of each goal. Assets count at current value, else
 // cost. Accounts count at most their positive balance, shared between their goals:
 // fixed amounts are served first, then "the rest", so nothing is counted twice.
-func fillGoals(goals []Goal, targets map[int]string, items []Summary, funding []FundingAccount, allocations []allocation) error {
+// Accounts are split in their own currency, then converted to rupiah; without a rate they add nothing.
+func fillGoals(goals []Goal, items []Summary, funding []FundingAccount, allocations []allocation, prices map[string]*big.Rat) error {
 	assetTotals := map[int]*big.Rat{}
 	accountTotals := map[int]*big.Rat{}
 	for _, g := range goals {
@@ -191,10 +242,11 @@ func fillGoals(goals []Goal, targets map[int]string, items []Summary, funding []
 				}
 			}
 			left[al.AccountID].Sub(left[al.AccountID], counted)
-			accountTotals[al.GoalID].Add(accountTotals[al.GoalID], counted)
+			rupiah, converted := toRupiah(counted, account.Currency, prices)
+			accountTotals[al.GoalID].Add(accountTotals[al.GoalID], rupiah)
 			sources[al.GoalID] = append(sources[al.GoalID], GoalSource{
-				AccountID: account.ID, OwnerID: account.OwnerID, Name: account.Name,
-				Amount: al.Amount, Counted: counted.FloatString(2),
+				AccountID: account.ID, OwnerID: account.OwnerID, Name: account.Name, Currency: account.Currency,
+				Amount: al.Amount, Counted: counted.FloatString(2), Rupiah: rupiah.FloatString(2), Converted: converted,
 			})
 		}
 	}
@@ -206,7 +258,7 @@ func fillGoals(goals []Goal, targets map[int]string, items []Summary, funding []
 		g.Accounts = accountTotals[g.ID].FloatString(2)
 		g.Total = total.FloatString(2)
 		g.Sources = sources[g.ID]
-		if g.Target = targets[g.ID]; g.Target != "" {
+		if g.Target != "" {
 			target, err := money(g.Target)
 			if err != nil {
 				return err
@@ -220,6 +272,45 @@ func fillGoals(goals []Goal, targets map[int]string, items []Summary, funding []
 	return nil
 }
 
+// planSavings sets what to save each month to reach the target by its date. Months
+// are calendar months from this month to the target month, at least 1; the monthly
+// amount is rounded up to the cent.
+func planSavings(g *Goal, total string, now time.Time) error {
+	if g.Target == "" || g.TargetDate == "" {
+		return nil
+	}
+	date, err := time.Parse("2006-01-02", g.TargetDate)
+	if err != nil {
+		return fmt.Errorf("could not parse target date: %w", err)
+	}
+	target, err := money(g.Target)
+	if err != nil {
+		return err
+	}
+	saved, err := money(total)
+	if err != nil {
+		return err
+	}
+	remaining := new(big.Rat).Sub(target, saved)
+	if remaining.Sign() <= 0 {
+		g.Remaining = "0.00"
+		return nil
+	}
+	g.Remaining = remaining.FloatString(2)
+	if g.TargetDate < now.Format("2006-01-02") {
+		return nil
+	}
+	g.MonthsLeft = max(1, (date.Year()-now.Year())*12+int(date.Month())-int(now.Month()))
+
+	cents := new(big.Rat).Mul(remaining, big.NewRat(100, int64(g.MonthsLeft)))
+	up, rest := new(big.Int).QuoRem(cents.Num(), cents.Denom(), new(big.Int))
+	if rest.Sign() > 0 {
+		up.Add(up, big.NewInt(1))
+	}
+	g.Monthly = new(big.Rat).SetFrac(up, big.NewInt(100)).FloatString(2)
+	return nil
+}
+
 func (s *Service) CreateGoal(ctx context.Context, req GoalRequest) (int, error) {
 	name := strings.TrimSpace(req.Name)
 	if name == "" || len([]rune(name)) > 100 {
@@ -228,15 +319,24 @@ func (s *Service) CreateGoal(ctx context.Context, req GoalRequest) (int, error) 
 	return s.repo.CreateGoal(ctx, name)
 }
 
+func (s *Service) ListGoalLinks(ctx context.Context, goalID int) ([]GoalLink, error) {
+	return s.repo.ListGoalLinks(ctx, goalID)
+}
+
+func (s *Service) DeleteGoal(ctx context.Context, goalID int) error {
+	return s.repo.DeleteGoal(ctx, goalID)
+}
+
 func (s *Service) SetTarget(ctx context.Context, goalID int, req TargetRequest) error {
-	if req.OwnerID <= 0 {
-		return fmt.Errorf("%w: owner is required", accounts.ErrInvalidInput)
-	}
 	amount, err := optionalAmount(req.Amount)
 	if err != nil {
 		return err
 	}
-	return s.repo.SetTarget(ctx, req.OwnerID, goalID, amount)
+	date, err := optionalDate(req.TargetDate)
+	if err != nil {
+		return err
+	}
+	return s.repo.SetTarget(ctx, goalID, amount, date)
 }
 
 func (s *Service) SetAllocation(ctx context.Context, goalID, accountID int, req AllocationRequest) error {

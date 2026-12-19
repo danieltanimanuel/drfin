@@ -59,7 +59,7 @@
             {{range .Accounts}}
             <tr>
               <td>{{.Name}}</td>
-              <td style="text-align:right;">Rp. {{formatNumber .Balance}}</td>
+              <td style="text-align:right;">{{if eq .Currency "IDR"}}Rp.{{else}}{{.Currency}}{{end}} {{formatNumber .Balance}}</td>
             </tr>
             {{else}}
             <tr><td colspan="6">No accounts found</td></tr>

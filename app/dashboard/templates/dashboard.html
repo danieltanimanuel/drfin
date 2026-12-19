@@ -3,40 +3,37 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>{{if .IsAssets}}Assets{{else}}Dashboard{{end}} · {{.SelectedName}}</title>
+  <title>{{if .IsAssets}}Assets{{else if .IsSchedule}}Schedule{{else}}Dashboard{{end}} · {{.SelectedName}}</title>
+  <link rel="preload" href="/static/fonts/fira-sans-400.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/static/tokens.css" />
   <link rel="stylesheet" href="/static/style.css" />
   <link rel="stylesheet" href="/static/transaction-grid.css" />
+  <link rel="stylesheet" href="/static/base.css" />
   <link rel="stylesheet" href="/static/dashboard.css" />
-  <style>
-    .receivables-title { margin-top: 1.25rem; }
-    .receivable-list { list-style: none; margin: 0; padding: 0; }
-    .receivable-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem .75rem; padding: .5rem 0; border-top: 1px solid rgba(128, 128, 128, .25); }
-    .receivable-item:first-child { border-top: 0; }
-    .receivable-name { min-width: 0; overflow-wrap: anywhere; }
-    .receivable-meta { flex-basis: 100%; font-size: .85em; }
-    .receivable-item .btn { margin-left: auto; }
-  </style>
   <script src="https://unpkg.com/htmx.org@1.9.10"></script>
 </head>
-<body data-owner-id="{{if not .IsAll}}{{.SelectedOwnerID}}{{end}}" data-month="{{.SelectedMonth}}" data-view="{{if .IsAssets}}assets{{end}}">
+<body data-owner-id="{{if not .IsAll}}{{.SelectedOwnerID}}{{end}}" data-month="{{.SelectedMonth}}" data-view="{{if .IsAssets}}assets{{else if .IsSchedule}}schedule{{end}}">
   <div class="app-shell">
     <aside class="sidebar" aria-label="Menu and owners">
       <nav class="sidebar-nav sidebar-menu" aria-label="Menu">
         <span class="sidebar-label">Menu</span>
-        <a href="/dashboard{{if not .IsAll}}?owner={{.SelectedOwnerID}}{{end}}" class="sidebar-link{{if not .IsAssets}} is-active{{end}}">Dashboard</a>
+        <a href="/dashboard{{if not .IsAll}}?owner={{.SelectedOwnerID}}{{end}}" class="sidebar-link{{if not (or .IsAssets .IsSchedule)}} is-active{{end}}">Dashboard</a>
         <a href="/dashboard?view=assets{{if not .IsAll}}&owner={{.SelectedOwnerID}}{{end}}" class="sidebar-link{{if .IsAssets}} is-active{{end}}">Assets</a>
+        <a href="/dashboard?view=schedule{{if not .IsAll}}&owner={{.SelectedOwnerID}}{{end}}" class="sidebar-link{{if .IsSchedule}} is-active{{end}}">Schedule</a>
       </nav>
       <nav class="sidebar-nav">
         <span class="sidebar-label">Owners</span>
-        <a href="/dashboard{{if .IsAssets}}?view=assets{{end}}" class="sidebar-link{{if .IsAll}} is-active{{end}}"{{if .IsAll}} aria-current="page"{{end}}>All</a>
+        <a href="/dashboard{{if .IsAssets}}?view=assets{{else if .IsSchedule}}?view=schedule{{end}}" class="sidebar-link{{if .IsAll}} is-active{{end}}"{{if .IsAll}} aria-current="page"{{end}}>All</a>
         {{range .Owners}}
-          <a href="/dashboard?owner={{.ID}}{{if $.IsAssets}}&view=assets{{end}}" class="sidebar-link{{if eq .ID $.SelectedOwnerID}} is-active{{end}}"{{if eq .ID $.SelectedOwnerID}} aria-current="page"{{end}}>{{.DisplayName}}</a>
+          <a href="/dashboard?owner={{.ID}}{{if $.IsAssets}}&view=assets{{else if $.IsSchedule}}&view=schedule{{end}}" class="sidebar-link{{if eq .ID $.SelectedOwnerID}} is-active{{end}}"{{if eq .ID $.SelectedOwnerID}} aria-current="page"{{end}}>{{.DisplayName}}</a>
         {{end}}
       </nav>
       <nav class="sidebar-nav sidebar-config" aria-label="Config">
         <span class="sidebar-label">Config</span>
         <button type="button" id="category-config-btn" class="sidebar-link">Categories</button>
+        <button type="button" id="account-config-btn" class="sidebar-link">Accounts</button>
         <button type="button" id="category-rules-btn" class="sidebar-link">Category rules</button>
+        <button type="button" id="sync-log-btn" class="sidebar-link">Sync log</button>
       </nav>
     </aside>
      <div class="dash">
@@ -46,17 +43,23 @@
           <div id="last-sync" class="last-sync" aria-live="polite"></div>
           <p class="muted">{{.SelectedName}}</p>
         </div>
-        <div class="month-picker" aria-label="Month"{{if .IsAssets}} hidden{{end}}>
+        <div class="month-picker" aria-label="Month"{{if or .IsAssets .IsSchedule}} hidden{{end}}>
           <button type="button" id="month-prev" class="btn" aria-label="Previous month">‹</button>
+          <label for="month-input" class="sr-only">Month</label>
           <input type="month" id="month-input" value="{{.SelectedMonth}}" />
           <button type="button" id="month-next" class="btn" aria-label="Next month">›</button>
         </div>
-        <button type="button" id="sync-gmail-btn" class="btn"{{if .IsAssets}} hidden{{end}}>Sync Gmail</button>
-        <button type="button" id="categorize-btn" class="btn"{{if .IsAssets}} hidden{{end}}>Categorize</button>
+        <button type="button" id="sync-gmail-btn" class="btn"{{if or .IsAssets .IsSchedule}} hidden{{end}}>Sync Gmail</button>
+        <button type="button" id="categorize-btn" class="btn"{{if or .IsAssets .IsSchedule}} hidden{{end}}>Categorize</button>
+        {{if .IsSchedule}}
+        <button type="button" id="sched-calendars-btn" class="btn">Calendars</button>
+        <button type="button" id="sched-rules-btn" class="btn">Activity rules</button>
+        <button type="button" id="sched-sync-btn" class="btn btn-primary">Sync calendar</button>
+        {{end}}
         <div id="sync-owner-data" hidden>
           {{range .Owners}}<span data-id="{{.ID}}" data-name="{{.DisplayName}}"></span>{{end}}
         </div>
-        {{if and (not .IsAll) (not .IsAssets)}}
+        {{if and (not .IsAll) (not .IsAssets) (not .IsSchedule)}}
           <nav class="quick-actions" aria-label="Quick actions">
             <button type="button" id="add-account-btn" class="btn">+ Add Account</button>
             <button type="button" id="new-transaction-btn" class="btn btn-primary">+ New Transaction</button>
@@ -65,7 +68,69 @@
       </header>
 
       {{if .IsAssets}}
-      <section id="asset-kpis" class="kpi-strip" aria-label="Asset totals"></section>
+      <section id="asset-kpis" class="kpi-strip" aria-label="Net worth"></section>
+      <div id="networth-alerts" class="nw-alerts"></div>
+
+      <div class="nw-top">
+        <section class="card">
+          <div class="nw-card-head">
+            <h2>Allocation</h2>
+            <div class="view-toggle" role="group" aria-label="Split allocation by">
+              <button type="button" data-alloc-view="classes" aria-pressed="true">Asset class</button>
+              <button type="button" data-alloc-view="currencies" aria-pressed="false">Currency</button>
+            </div>
+          </div>
+          <div id="asset-allocation"></div>
+        </section>
+        <section class="card">
+          <h2>Health checks</h2>
+          <div id="asset-health"></div>
+        </section>
+      </div>
+
+      <section class="card">
+        <h2>Balance sheet</h2>
+        <div class="nw-sheet">
+          <div id="networth-liquid"></div>
+          <div id="asset-types"></div>
+          <div id="networth-debt"></div>
+        </div>
+      </section>
+
+      <section class="card" id="holdings">
+        <div class="nw-card-head">
+          <h2>Investments owned</h2>
+          <button type="button" id="price-sync-btn" class="btn btn-sm" hidden>Refresh prices</button>
+        </div>
+        {{if not .IsAll}}
+        <details class="asset-add">
+          <summary class="btn">+ Add asset</summary>
+          <form id="asset-form" class="inline-form">
+            <label>Name<input type="text" name="name" maxlength="255" required autocomplete="off"></label>
+            <label>Type<select name="type"></select></label>
+            <label>Cost<input type="text" name="cost" inputmode="decimal" required autocomplete="off"></label>
+            <label>Units (optional)<input type="text" name="quantity" inputmode="decimal" autocomplete="off"></label>
+            <label>Current value (optional)<input type="text" name="current_value" inputmode="decimal" autocomplete="off"></label>
+            <label>Maturity (optional)<input type="date" name="maturity_date"></label>
+            <label class="bond-field">Coupon % per year (optional)<input type="text" name="coupon_rate" inputmode="decimal" autocomplete="off"></label>
+            <label class="bond-field">Face value (empty = cost)<input type="text" name="face_value" inputmode="decimal" autocomplete="off"></label>
+            <label>Goal<select name="goal_id"></select></label>
+            <button type="submit" class="btn btn-primary">Add</button>
+          </form>
+          <p class="muted">For an asset you already own: no transaction and no balance change.</p>
+        </details>
+        {{end}}
+        <div id="asset-filters" class="asset-filters"></div>
+        <div id="assets-grid"></div>
+      </section>
+
+      <section class="card">
+        <div class="nw-card-head">
+          <h2>Bond coupons and maturity</h2>
+          <button type="button" id="bond-calendar-btn" class="btn btn-sm">Sync to calendar</button>
+        </div>
+        <div id="bond-schedule"></div>
+      </section>
 
       <section class="card">
         <h2>Goals</h2>
@@ -78,34 +143,24 @@
 
       <div class="asset-charts">
         <section class="card">
-          <h2>Trend, last 12 months</h2>
+          <h2>Investment trend, last 12 months</h2>
           <div id="asset-trend"></div>
         </section>
         <section class="card">
-          <h2>By type</h2>
-          <div id="asset-types"></div>
+          <div class="nw-card-head">
+            <h2>Exchange rates</h2>
+            <button type="button" id="fx-sync-btn" class="btn btn-sm">Refresh</button>
+          </div>
+          <div id="fx-rates"></div>
         </section>
       </div>
-
+      {{else if .IsSchedule}}
       <section class="card">
-        <h2>Assets owned</h2>
-        {{if not .IsAll}}
-        <details class="asset-add">
-          <summary class="btn">+ Add asset</summary>
-          <form id="asset-form" class="inline-form">
-            <label>Name<input type="text" name="name" maxlength="255" required autocomplete="off"></label>
-            <label>Type<select name="type"></select></label>
-            <label>Cost<input type="text" name="cost" inputmode="decimal" required autocomplete="off"></label>
-            <label>Units (optional)<input type="text" name="quantity" inputmode="decimal" autocomplete="off"></label>
-            <label>Current value (optional)<input type="text" name="current_value" inputmode="decimal" autocomplete="off"></label>
-            <label>Maturity (optional)<input type="date" name="maturity_date"></label>
-            <label>Goal<select name="goal_id"></select></label>
-            <button type="submit" class="btn btn-primary">Add</button>
-          </form>
-          <p class="muted">For an asset you already own: no transaction and no balance change.</p>
-        </details>
-        {{end}}
-        <div id="assets-grid"></div>
+        <h2>Next 7 days</h2>
+        <div id="sched-upcoming"></div>
+      </section>
+      <section class="card">
+        <div id="sched-period"></div>
       </section>
       {{else}}
       <section id="overview-grid" aria-label="Month summary"></section>
@@ -119,7 +174,13 @@
         </aside>
 
         <section id="all-transactions" class="card dash-main">
-          <h2>Transactions</h2>
+          <div class="txn-head">
+            <h2>Transactions</h2>
+            <div class="view-toggle" role="group" aria-label="Transactions view">
+              <button type="button" data-txn-view="list" aria-pressed="false">List</button>
+              <button type="button" data-txn-view="calendar" aria-pressed="true">Calendar</button>
+            </div>
+          </div>
           <div id="transactions-grid"></div>
         </section>
 
@@ -138,7 +199,7 @@
     </div>
     </div>
     <div id="modal-overlay" class="modal-overlay" style="display:none;">
-      <div class="modal">
+      <div class="modal" role="dialog" aria-modal="true" aria-label="Dialog">
         <div id="modal-content"></div>
       </div>
     </div>
@@ -146,10 +207,12 @@
   <script>
         const OWNER_ID = document.body.dataset.ownerId;
     const IS_ASSETS = document.body.dataset.view === "assets";
+    const IS_SCHEDULE = document.body.dataset.view === "schedule";
 
     let currentMonth = document.body.dataset.month;
     let selectedDays = null; // null = server default (latest day)
     let selectedCategory = ""; // "" = all categories
+    let txnView = "calendar"; // "calendar" or "list"
     let accountOwner = null; // All view: owner whose accounts are shown (null = server default)
 
     function withOwner(url) {
@@ -171,22 +234,65 @@
       return value.length === 16 ? value + ":00Z" : value + "Z";
     }
 
+    // Section states (DESIGN.md §7): skeleton on first load, dimmed while reloading,
+    // error alert with Retry on failure.
+    const SKELETON_HTML = '<div class="skeleton" aria-hidden="true"><span></span><span></span><span></span><span></span></div>';
+
+    function sectionErrorHTML(url, id) {
+      return '<div class="alert alert-error" role="alert"><span>Could not load this section.</span>'
+        + '<button type="button" class="btn btn-sm" data-retry-url="' + esc(url) + '" data-retry-id="' + esc(id) + '">Retry</button></div>';
+    }
+
     async function loadFragment(url, id) {
       const el = document.getElementById(id);
+      if (!el.innerHTML.trim()) el.innerHTML = SKELETON_HTML;
+      el.setAttribute("aria-busy", "true");
       try {
         const res = await fetch(withOwner(url));      // <- was fetch(url)
-        el.innerHTML = res.ok
-          ? await res.text()
-          : '<p class="muted">Could not load this section.</p>';
+        el.innerHTML = res.ok ? await res.text() : sectionErrorHTML(url, id);
       } catch (err) {
-        el.innerHTML = '<p class="muted">Could not load this section.</p>';
+        el.innerHTML = sectionErrorHTML(url, id);
+      } finally {
+        el.removeAttribute("aria-busy");
       }
+    }
+
+    document.addEventListener("click", function (e) {
+      const btn = e.target.closest("[data-retry-url]");
+      if (btn) loadFragment(btn.dataset.retryUrl, btn.dataset.retryId);
+    });
+
+    // Toasts replace alert() (DESIGN.md §6). Errors stay until dismissed; others fade after 5 s.
+    function showToast(message, kind) {
+      kind = kind || "error";
+      let region = document.getElementById("toast-region");
+      if (!region) {
+        region = document.createElement("div");
+        region.id = "toast-region";
+        region.className = "toast-region";
+        document.body.appendChild(region);
+      }
+      const toast = document.createElement("div");
+      toast.className = "toast alert alert-" + kind;
+      toast.setAttribute("role", kind === "error" ? "alert" : "status");
+      const text = document.createElement("span");
+      text.textContent = String(message ?? "");
+      const close = document.createElement("button");
+      close.type = "button";
+      close.className = "btn btn-sm btn-ghost toast-close";
+      close.setAttribute("aria-label", "Dismiss");
+      close.textContent = "×";
+      close.addEventListener("click", () => toast.remove());
+      toast.append(text, close);
+      region.appendChild(toast);
+      if (kind !== "error") setTimeout(() => toast.remove(), 5000);
     }
 
     async function loadTransactions() {
       const params = new URLSearchParams();
       if (selectedDays) params.set("days", selectedDays.join(","));
       if (selectedCategory) params.set("category", selectedCategory);
+      params.set("view", txnView);
       const query = params.toString();
       const url = "/dashboard/transactions" + (query ? "?" + query : "");
       await loadFragment(url, "transactions-grid");
@@ -209,7 +315,7 @@
       ]);
     }
 
-    if (!IS_ASSETS) loadGrids();
+    if (!IS_ASSETS && !IS_SCHEDULE) loadGrids();
 
     function setMonth(m) {
       if (!m) return;
@@ -239,8 +345,18 @@
       loadTransactions();
     });
 
-    // Day pager: click = single day, Ctrl/Shift-click = add/remove, plus presets and prev/next.
     document.addEventListener("click", function (e) {
+      const btn = e.target.closest("[data-txn-view]");
+      if (!btn || btn.dataset.txnView === txnView) return;
+      txnView = btn.dataset.txnView;
+      document.querySelectorAll("[data-txn-view]").forEach(b =>
+        b.setAttribute("aria-pressed", String(b.dataset.txnView === txnView)));
+      loadTransactions();
+    });
+
+    // Calendar days use the same handler (a click shows that day).
+    // Day pager: click = single day, Ctrl/Shift-click = add/remove, plus presets and prev/next.
+    document.addEventListener("click", async function (e) {
       const btn = e.target.closest("#transactions-grid [data-day]");
       if (!btn) return;
 
@@ -259,7 +375,11 @@
       } else {
         selectedDays = [day];
       }
-      loadTransactions();
+      await loadTransactions();
+      // The fragment was replaced: keep keyboard focus on the same day.
+      if (document.activeElement === document.body) {
+        document.querySelector('#transactions-grid [data-day="' + day + '"]')?.focus({ preventScroll: true });
+      }
     });
 
     document.addEventListener("click", function (e) {
@@ -322,13 +442,94 @@
       document.getElementById("modal-content").innerHTML = "";
     }
 
+    // Modal keyboard and focus (DESIGN.md §6). Every popup is opened by setting the overlay's
+    // display, so this watches that instead of changing each opener.
+    (function () {
+      const overlay = document.getElementById("modal-overlay");
+      const dialog = overlay.querySelector(".modal");
+      const content = document.getElementById("modal-content");
+      // A popup's own close button, so Escape and backdrop clicks run its close logic (reloads etc.).
+      const CLOSE_SELECTOR = '#uncat-close, #rules-close, #category-close, #account-config-close, #account-config-back, #sync-cancel, #sync-close, #synclog-close, '
+        + '#split-cancel, #repay-cancel, #entries-close, #asset-cancel, [data-sched-rules-close], [onclick="closeModal()"]';
+      const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+      let opener = null;
+      let pressStartedOnBackdrop = false;
+
+      const isOpen = () => overlay.style.display !== "none";
+      const visible = (el) => el.offsetParent !== null || el === document.activeElement;
+      const focusables = () => Array.from(content.querySelectorAll(FOCUSABLE)).filter(visible);
+
+      function labelDialog() {
+        const heading = content.querySelector("h1, h2, h3");
+        if (heading) {
+          if (!heading.id) heading.id = "modal-title";
+          dialog.setAttribute("aria-labelledby", heading.id);
+          dialog.removeAttribute("aria-label");
+        } else {
+          dialog.removeAttribute("aria-labelledby");
+          dialog.setAttribute("aria-label", "Dialog");
+        }
+      }
+
+      function requestClose() {
+        const btn = content.querySelector(CLOSE_SELECTOR);
+        if (btn) btn.click(); // no close button (e.g. sync running): stay open
+      }
+
+      let wasOpen = false;
+      new MutationObserver(function () {
+        const open = isOpen();
+        if (open && !wasOpen) {
+          if (!overlay.contains(document.activeElement)) opener = document.activeElement;
+          labelDialog();
+          // Openers that focus a field themselves have already done so.
+          if (!dialog.contains(document.activeElement)) {
+            const first = content.querySelector("[autofocus]") || focusables()[0];
+            if (first) first.focus(); else { dialog.tabIndex = -1; dialog.focus(); }
+          }
+        } else if (!open && wasOpen) {
+          if (opener && document.contains(opener)) opener.focus();
+          opener = null;
+        }
+        wasOpen = open;
+      }).observe(overlay, { attributes: true, attributeFilter: ["style"] });
+
+      // Content is replaced in place by some popups (sync progress, rule runs).
+      new MutationObserver(function () { if (isOpen()) labelDialog(); })
+        .observe(content, { childList: true });
+
+      document.addEventListener("keydown", function (e) {
+        if (!isOpen()) return;
+        if (e.key === "Escape") {
+          e.preventDefault();
+          requestClose();
+        } else if (e.key === "Tab") {
+          const items = focusables();
+          if (!items.length) { e.preventDefault(); return; }
+          const first = items[0], last = items[items.length - 1];
+          if (e.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+            e.preventDefault(); last.focus();
+          } else if (!e.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
+            e.preventDefault(); first.focus();
+          }
+        }
+      });
+
+      // Close on a click that starts and ends on the backdrop (not a text selection dragged out).
+      overlay.addEventListener("mousedown", function (e) { pressStartedOnBackdrop = e.target === overlay; });
+      overlay.addEventListener("click", function (e) {
+        if (e.target === overlay && pressStartedOnBackdrop) requestClose();
+        pressStartedOnBackdrop = false;
+      });
+    })();
+
     // Categorize popup: each dropdown change saves its own row.
     let categorizeSaves = []; // saves made since the popup was opened
 
     async function openCategorizeModal() {
       const response = await fetch(withOwner("/dashboard/uncategorized"));
       if (!response.ok) {
-        alert("Could not load uncategorized expenses.");
+        showToast("Could not load uncategorized expenses.");
         return;
       }
       categorizeSaves = [];
@@ -383,7 +584,7 @@
     async function openCategoryRules(message) {
       const response = await fetch("/dashboard/category-rules");
       if (!response.ok) {
-        alert("Could not load category rules.");
+        showToast("Could not load category rules.");
         return;
       }
       document.getElementById("modal-content").innerHTML = await response.text();
@@ -509,7 +710,7 @@
     async function openCategoryConfig(message) {
       const response = await fetch("/dashboard/category-config");
       if (!response.ok) {
-        alert("Could not load categories.");
+        showToast("Could not load categories.");
         return;
       }
       document.getElementById("modal-content").innerHTML = await response.text();
@@ -555,6 +756,109 @@
       if (tile) tile.classList.toggle("is-dirty", e.target.value !== e.target.defaultValue);
     });
 
+    // Accounts config popup
+    let accountsChanged = false; // reload the dashboard on close only if something changed
+    let accountConfigOwner = ""; // "" = all owners
+
+    async function openAccountConfig(message) {
+      const response = await fetch("/dashboard/account-config"
+        + (accountConfigOwner ? "?owner=" + encodeURIComponent(accountConfigOwner) : ""));
+      if (!response.ok) {
+        showToast("Could not load accounts.");
+        return;
+      }
+      document.getElementById("modal-content").innerHTML = await response.text();
+      document.getElementById("modal-overlay").style.display = "flex";
+      document.getElementById("account-config-status").textContent = message || "";
+    }
+
+    async function openAccountConfigForm(id) {
+      const params = new URLSearchParams();
+      if (id) params.set("id", id);
+      if (accountConfigOwner) params.set("owner", accountConfigOwner);
+      const response = await fetch("/dashboard/account-config/form?" + params.toString());
+      if (!response.ok) {
+        showToast("Could not load the account form.");
+        return;
+      }
+      document.getElementById("modal-content").innerHTML = await response.text();
+      document.getElementById("ac-name").focus();
+    }
+
+    document.addEventListener("click", function (e) {
+      if (e.target.id === "account-config-btn") {
+        accountConfigOwner = OWNER_ID || "";
+        openAccountConfig();
+      } else if (e.target.id === "account-config-add") {
+        openAccountConfigForm();
+      } else if (e.target.classList.contains("account-config-edit")) {
+        openAccountConfigForm(e.target.dataset.id);
+      } else if (e.target.id === "account-config-back") {
+        openAccountConfig();
+      } else if (e.target.id === "account-config-close") {
+        closeModal();
+        if (accountsChanged) {
+          accountsChanged = false;
+          reloadDashboardSections();
+        }
+      }
+    });
+
+    document.addEventListener("change", async function (e) {
+      if (e.target.id !== "account-config-owner") return;
+      accountConfigOwner = e.target.value;
+      await openAccountConfig();
+      document.getElementById("account-config-owner")?.focus();
+    });
+
+    document.addEventListener("submit", async function (e) {
+      if (e.target.id !== "account-config-form") return;
+      e.preventDefault();
+
+      const form = e.target;
+      const field = form.elements;
+      const isNew = form.dataset.id === "0";
+      const payload = {
+        name: field["name"].value,
+        account_group_id: parseInt(field["account_group_id"].value, 10),
+        account_number: field["account_number"].value,
+        credit_limit: field["credit_limit"].value
+      };
+      if (isNew) {
+        payload.owner_id = parseInt(field["owner_id"].value, 10);
+        payload.currency = field["currency"].value;
+        payload.initial_balance = field["initial_balance"].value;
+      } else {
+        payload.status = field["status"].value;
+        if (payload.status === "C" && form.dataset.wasClosed !== "true" && form.dataset.hasBalance === "true"
+            && !confirm("This account still has a balance. It will stay in the dashboard totals. Close it anyway?")) {
+          return;
+        }
+      }
+
+      const button = form.querySelector('[type="submit"]');
+      const error = document.getElementById("account-config-error");
+      error.hidden = true;
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      try {
+        const res = await fetch(isNew ? "/accounts" : "/accounts/" + form.dataset.id, {
+          method: isNew ? "POST" : "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error((await res.text()).trim() || res.statusText);
+        accountsChanged = true;
+        await openAccountConfig(isNew ? "Account created." : "Account saved.");
+      } catch (err) {
+        error.querySelector("span").textContent = err.message;
+        error.hidden = false;
+      } finally {
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+      }
+    });
+
     async function reloadDashboardSections() {
       // balances, totals, charts and lists all depend on transactions
       await loadGrids();
@@ -596,7 +900,7 @@
       if (!response.ok) {
           let msg = "Failed to create transaction"; // UPDATED
           try { msg = (await response.json()).error.detail || msg; } catch (_) {} // UPDATED
-          alert(msg); // UPDATED
+          showToast(msg); // UPDATED
           return;
       }
 
@@ -697,7 +1001,7 @@
         });
 
         if (!response.ok) {
-          alert("Failed to create transaction");
+          showToast("Failed to create transaction");
           return;
         }
 
@@ -730,7 +1034,7 @@
 
       if (!response.ok) {
         const text = (await response.text()).trim();
-        alert(text || "Failed to cancel transaction");
+        showToast(text || "Failed to cancel transaction");
         await reloadDashboardSections();
         return;
       }
@@ -782,7 +1086,7 @@
               input.value.trim();
 
           if (!name) {
-              alert("Receivable name is required");
+              showToast("Receivable name is required", "warning");
               return;
           }
 
@@ -808,7 +1112,7 @@
               const error =
                   await response.text();
 
-              alert(error);
+              showToast(error);
 
               return;
           }
@@ -876,7 +1180,7 @@
         });
         location.reload(); // refreshes every section
       } catch (err) {
-        alert("Could not create account: " + err.message);
+        showToast("Could not create account: " + err.message);
       }
     });
 
@@ -897,12 +1201,12 @@
           { new_balance: value }
         );
         if (!res.transaction_id) {
-          alert("Balance is already " + res.new_balance + ". Nothing changed.");
+          showToast("Balance is already " + res.new_balance + ". Nothing changed.", "info");
           return;
         }
         location.reload();
       } catch (err) {
-        alert("Could not adjust balance: " + err.message);
+        showToast("Could not adjust balance: " + err.message);
       }
     });
 
@@ -968,7 +1272,7 @@
         }
         location.reload();
       } catch (err) {
-        alert("Could not save budget: " + err.message);
+        showToast("Could not save budget: " + err.message);
       }
     });
     
@@ -1114,10 +1418,10 @@
 
       const labels = {
         queued: "Waiting", listing: "Searching Gmail…", fetching: "Reading emails from Gmail…",
-        processing: "Processing emails…", done: "Done", failed: "Stopped with an error"
+        processing: "Processing emails…", discovering: "Looking for unhandled emails…", done: "Done", failed: "Stopped with an error"
       };
       let pct = 0;
-      if (p.phase === "done") pct = 100;
+      if (p.phase === "done" || p.phase === "discovering") pct = 100;
       else if (p.total > 0) pct = Math.round(((p.fetched + p.checked) / (2 * p.total)) * 100);
 
       const title = syncState.running ? "Syncing Gmail…" : (anyError ? "Sync finished with errors" : "Sync finished");
@@ -1137,6 +1441,7 @@
         + '<div>Read from Gmail: ' + p.fetched + ' / ' + p.total + '</div>'
         + '<div>Processed: ' + p.checked + ' / ' + p.total + '</div>'
         + '<div>Imported ' + p.imported + ' · Skipped ' + p.skipped + ' (already imported, older, or unsupported) · Failed ' + p.failed + '</div>'
+        + (p.unhandled ? '<div>' + p.unhandled + ' possible transaction email(s) not handled. See the sync log.</div>' : '')
         + '</div>';
 
       if (p.failure && p.failure.gmail_id) {
@@ -1144,11 +1449,11 @@
         const search = f.rfc822_message_id ? "rfc822msgid:" + f.rfc822_message_id : "";
         html += '<div class="sync-error">'
           + '<div><strong>Error on Gmail ID</strong> <code>' + esc(f.gmail_id) + '</code> '
-          + '<a href="https://mail.google.com/mail/u/0/#all/' + encodeURIComponent(f.gmail_id) + '" target="_blank" rel="noopener">Open in Gmail</a></div>'
+          + '<a href="' + esc(gmailLink(p.gmail_address, f.gmail_id)) + '" target="_blank" rel="noopener">Open in Gmail</a></div>'
           + (f.subject ? '<div>Subject: ' + esc(f.subject) + '</div>' : '')
           + (f.internal_date ? '<div>Received: ' + esc(fmtWIB(f.internal_date)) + '</div>' : '')
           + (search ? '<div>Search in Gmail: <code>' + esc(search) + '</code> '
-            + '<button type="button" class="btn sync-copy" data-text="' + esc(search) + '">Copy</button></div>' : '')
+            + '<button type="button" class="btn btn-sm sync-copy" data-text="' + esc(search) + '">Copy</button></div>' : '')
           + '<div>Error: ' + esc(f.error) + '</div>'
           + '<div class="muted">Sync for this owner stopped at this email. Later emails are not processed until it is fixed.</div>'
           + '</div>';
@@ -1157,7 +1462,8 @@
       }
 
       if (!syncState.running) {
-        html += '<div class="sync-actions"><button type="button" class="btn btn-primary" id="sync-close">Close</button></div>';
+        html += '<div class="sync-actions"><button type="button" class="btn" id="sync-view-log">Sync log</button>'
+          + '<button type="button" class="btn btn-primary" id="sync-close">Close</button></div>';
       }
       html += '</div>';
       document.getElementById("modal-content").innerHTML = html;
@@ -1170,13 +1476,103 @@
       else if (t.id === "sync-start") startSync();
       else if (t.id === "sync-prev") shiftSyncOwner(-1);
       else if (t.id === "sync-next") shiftSyncOwner(1);
-      else if (t.id === "sync-close") {
+      else if (t.id === "sync-close" || t.id === "sync-view-log") {
         const imported = syncState.rows.some(r => r.imported > 0);
         closeModal();
         if (imported) reloadDashboardSections();
+        if (t.id === "sync-view-log") openSyncLog();
       } else if (t.classList.contains("sync-copy")) {
         navigator.clipboard.writeText(t.dataset.text).then(() => { t.textContent = "Copied"; });
       }
+    });
+
+    // =====================================================
+    // Sync log: past Gmail syncs and the emails they saw
+    // =====================================================
+    // authuser picks the right account when several are signed in.
+    function gmailLink(address, gmailId) {
+      const base = address ? "https://mail.google.com/mail/?authuser=" + encodeURIComponent(address) : "https://mail.google.com/mail/u/0/";
+      return base + "#all/" + encodeURIComponent(gmailId);
+    }
+
+    const syncStatusText = { success: "OK", failed: "Failed", running: "Running", interrupted: "Interrupted" };
+
+    async function openSyncLog() {
+      document.getElementById("modal-content").innerHTML = '<div class="synclog">'
+        + '<div class="card-head"><h2>Sync log</h2><button type="button" id="synclog-close" class="btn">Close</button></div>'
+        + '<div id="synclog-runs">' + SKELETON_HTML + '</div><div id="synclog-detail"></div></div>';
+      document.getElementById("modal-overlay").style.display = "flex";
+      const list = document.getElementById("synclog-runs");
+      try {
+        const res = await fetch("/scan-email/runs" + (OWNER_ID ? "?owner=" + encodeURIComponent(OWNER_ID) : ""));
+        if (!res.ok) throw new Error((await res.text()).trim() || res.statusText);
+        const runs = await res.json();
+        if (!runs.length) {
+          list.innerHTML = '<div class="empty-state">No syncs recorded yet.</div>';
+          return;
+        }
+        list.innerHTML = '<div class="synclog-scroll"><table class="synclog-table"><thead><tr><th>Started</th><th>Owner</th><th>Result</th>'
+          + '<th>Found</th><th>Imported</th><th>Skipped</th><th>Failed</th><th>Unhandled</th><th></th></tr></thead><tbody>'
+          + runs.map(r => '<tr class="' + (r.status === "success" ? "" : "is-bad") + '">'
+            + '<td>' + esc(fmtWIB(r.started_at)) + '</td><td>' + esc(ownerNames[r.owner_id] || r.owner_id) + '</td>'
+            + '<td>' + esc(syncStatusText[r.status] || r.status) + '</td>'
+            + '<td>' + r.found + '</td><td>' + r.imported + '</td><td>' + r.skipped + '</td><td>' + r.failed + '</td><td>' + r.unhandled + '</td>'
+            + '<td><button type="button" class="btn btn-sm synclog-open" data-id="' + r.id + '">View</button></td></tr>').join("")
+          + '</tbody></table></div>';
+      } catch (err) {
+        list.innerHTML = '<div class="alert alert-error" role="alert"><span>Could not load the sync log: ' + esc(err.message) + '</span></div>';
+      }
+    }
+
+    function syncLogEmail(address, e) {
+      const search = e.rfc822_message_id ? "rfc822msgid:" + e.rfc822_message_id : "";
+      return '<li class="synclog-email">'
+        + '<div><strong>' + esc(e.subject || "(subject unknown)") + '</strong></div>'
+        + '<div class="muted">' + [e.sender, e.internal_date ? fmtWIB(e.internal_date) : ""].filter(Boolean).map(esc).join(" · ") + '</div>'
+        + (e.error ? '<div class="synclog-err">' + esc(e.error) + '</div>' : '')
+        + '<div>Gmail ID <code>' + esc(e.gmail_id) + '</code> '
+        + '<a href="' + esc(gmailLink(address, e.gmail_id)) + '" target="_blank" rel="noopener">Open in Gmail</a>'
+        + (search ? ' <button type="button" class="btn btn-sm sync-copy" data-text="' + esc(search) + '">Copy search</button>' : '')
+        + (e.transaction_id ? ' · transaction #' + e.transaction_id : '')
+        + '</div></li>';
+    }
+
+    async function openSyncRun(id) {
+      const el = document.getElementById("synclog-detail");
+      el.innerHTML = SKELETON_HTML;
+      try {
+        const res = await fetch("/scan-email/runs/" + encodeURIComponent(id));
+        if (!res.ok) throw new Error((await res.text()).trim() || res.statusText);
+        const { run, emails } = await res.json();
+        const groups = [
+          ["failed", "Failed"],
+          ["candidate", "Possible transactions not handled"],
+          ["unsupported", "Skipped: not imported"],
+          ["imported", "Imported"]
+        ];
+        let html = '<h3>' + esc(ownerNames[run.owner_id] || run.owner_id) + ' · ' + esc(fmtWIB(run.started_at)) + '</h3>';
+        if (run.finished_at) html += '<div class="muted">Finished ' + esc(fmtWIB(run.finished_at)) + (run.gmail_address ? ' · ' + esc(run.gmail_address) : '') + '</div>';
+        if (run.error) html += '<div class="sync-error">' + esc(run.error) + '</div>';
+        if (run.discovery_error) html += '<div class="muted">Unhandled-email check: ' + esc(run.discovery_error) + '</div>';
+        for (const [outcome, title] of groups) {
+          const rows = emails.filter(e => e.outcome === outcome);
+          if (rows.length) {
+            html += '<details' + (outcome === "imported" ? '' : ' open') + '><summary>' + title + ' (' + rows.length + ')</summary>'
+              + '<ul class="synclog-list">' + rows.map(e => syncLogEmail(run.gmail_address, e)).join("") + '</ul></details>';
+          }
+        }
+        if (!emails.length) html += '<div class="muted">No emails to show for this run.</div>';
+        el.innerHTML = html;
+        el.scrollIntoView({ block: "nearest" });
+      } catch (err) {
+        el.textContent = "Could not load this run: " + err.message;
+      }
+    }
+
+    document.addEventListener("click", function (e) {
+      if (e.target.id === "sync-log-btn") openSyncLog();
+      else if (e.target.id === "synclog-close") closeModal();
+      else if (e.target.classList.contains("synclog-open")) openSyncRun(e.target.dataset.id);
     });
 
     // =====================================================
@@ -1197,12 +1593,12 @@
         if (!res.ok) throw new Error(res.statusText);
         const all = await res.json();
         if (all.length === 0) {
-          el.innerHTML = '<p class="muted">No receivables yet. Split an expense to add one.</p>';
+          el.innerHTML = '<div class="empty-state">No receivables yet. Split an expense to add one.</div>';
           return;
         }
         const list = all.filter(r => Number(r.outstanding) !== 0); // hide fully paid
         if (list.length === 0) {
-          el.innerHTML = '<p class="muted">Nothing outstanding.</p>';
+          el.innerHTML = '<div class="empty-state">Nothing outstanding.</div>';
           return;
         }
         // newest first; id grows with creation time
@@ -1211,13 +1607,13 @@
           + list.map(r => '<li class="receivable-item">'
             + '<span class="receivable-name"><a href="#" class="receivable-entries-btn" data-id="' + r.id + '" data-name="' + esc(r.name) + '">' + esc(r.name) + '</a>'
             + (OWNER_ID ? "" : ' <span class="muted">(' + esc(ownerNames[r.owner_id] || r.owner_id) + ')</span>') + '</span>'
-            + "<strong>" + fmtMoney(r.outstanding) + "</strong>"
+            + '<strong class="receivable-amount">' + fmtMoney(r.outstanding) + "</strong>"
             + '<span class="receivable-meta muted">Lent ' + fmtMoney(r.lent) + " · Repaid " + fmtMoney(r.repaid) + "</span>"
-            + '<button type="button" class="btn receivable-repay-btn" data-id="' + r.id + '" data-name="' + esc(r.name) + '" data-outstanding="' + esc(r.outstanding) + '">Receive payment</button>'
+            + '<button type="button" class="btn btn-sm receivable-repay-btn" data-id="' + r.id + '" data-name="' + esc(r.name) + '" data-outstanding="' + esc(r.outstanding) + '">Receive payment</button>'
             + "</li>").join("")
           + "</ul>";
       } catch (err) {
-        el.innerHTML = '<p class="muted">Could not load this section.</p>';
+        el.innerHTML = '<div class="alert alert-error" role="alert"><span>Could not load receivables.</span></div>';
       }
     }
 
@@ -1228,7 +1624,7 @@
         if (!res.ok) throw new Error((await res.text()).trim() || res.statusText);
         accountsList = await res.json();
       } catch (err) {
-        alert("Could not load accounts: " + err.message);
+        showToast("Could not load accounts: " + err.message);
         return;
       }
       document.getElementById("modal-content").innerHTML =
@@ -1251,14 +1647,14 @@
         document.getElementById("modal-content").innerHTML =
           '<div class="sync-box"><h2>' + esc(btn.dataset.name) + '</h2>'
           + (list.length === 0 ? '<p class="muted">No entries.</p>'
-            : "<table><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Note</th><th></th></tr></thead><tbody>"
+            : "<div class=\"table-scroll\"><table class=\"entries-table\"><thead><tr><th>Date</th><th>Type</th><th class=\"num\">Amount</th><th>Note</th><th><span class=\"sr-only\">Actions</span></th></tr></thead><tbody>"
               + list.map(e => "<tr><td>" + esc(fmtWIB(e.inserted_at)) + "</td><td>" + esc(e.kind) + "</td><td>" + fmtMoney(e.amount) + "</td><td>" + esc(e.description) + "</td>"
-                + "<td>" + (e.kind === "Loan" ? '<button type="button" class="btn entry-undo-btn" data-id="' + e.id + '">Undo split</button>' : "") + "</td></tr>").join("")
-              + "</tbody></table>")
+                + "<td>" + (e.kind === "Loan" ? '<button type="button" class="btn btn-sm entry-undo-btn" data-id="' + e.id + '">Undo split</button>' : "") + "</td></tr>").join("")
+              + "</tbody></table></div>")
           + '<div class="sync-actions"><button type="button" class="btn btn-primary" id="entries-close">Close</button></div></div>';
         document.getElementById("modal-overlay").style.display = "flex";
       } catch (err) {
-        alert("Could not load entries: " + err.message);
+        showToast("Could not load entries: " + err.message);
       }
     }
 
@@ -1279,7 +1675,7 @@
           await postJSON("/receivable-entries/" + undoBtn.dataset.id + "/undo", {});
           location.reload(); // balances and expenses changed: refreshes every section
         } catch (err) {
-          alert("Could not undo: " + err.message);
+          showToast("Could not undo: " + err.message);
         }
       } else if (t.id === "split-cancel" || t.id === "repay-cancel" || t.id === "entries-close") {
         closeModal();
@@ -1292,7 +1688,7 @@
           });
           location.reload(); // refreshes every section
         } catch (err) {
-          alert("Could not split: " + err.message);
+          showToast("Could not split: " + err.message);
         }
       } else if (t.id === "repay-confirm") {
         const box = t.closest("[data-repay-id]");
@@ -1304,7 +1700,7 @@
           });
           location.reload(); // account balance changed: refreshes every section
         } catch (err) {
-          alert("Could not record payment: " + err.message);
+          showToast("Could not record payment: " + err.message);
         }
       }
     });
@@ -1371,13 +1767,30 @@
       });
     }
 
+    // Coupon inputs apply to bonds only.
+    function toggleBondFields() {
+      const form = document.getElementById("asset-form");
+      if (!form) return;
+      form.querySelectorAll(".bond-field").forEach(el => el.style.display = form.elements.type.value === "Bond" ? "" : "none");
+    }
+
+    document.addEventListener("change", function (e) {
+      if (e.target.matches("#asset-form select[name=type]")) toggleBondFields();
+    });
+
     function initAssetsPage() {
+      ["asset-kpis", "goals-grid", "asset-trend", "asset-allocation", "asset-health", "networth-liquid", "asset-types", "networth-debt", "fx-rates", "assets-grid", "bond-schedule"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el && !el.innerHTML.trim()) el.innerHTML = SKELETON_HTML;
+      });
       const type = document.querySelector("#asset-form select[name=type]");
       if (type) type.innerHTML = ASSET_TYPES.map(t => option(t, t)).join("");
       loadAssetsPage();
     }
 
     async function loadAssetsPage() {
+      loadNetWorth();
+      loadBondSchedule();
       try {
         const [list, goals, trend] = await Promise.all([
           getJSON("/assets" + ownerQueryString),
@@ -1385,23 +1798,312 @@
           getJSON("/assets/trend" + ownerQueryString)
         ]);
         goalState = goals;
-        renderKpis(list);
+        assetList = list;
         renderGoals();
         renderTrend(trend);
-        renderTypes(list);
         renderAssets(list);
+        const hasStock = list.items.some(a => a.type === "Stock" && !a.closed);
+        document.getElementById("price-sync-btn").hidden = !hasStock;
+        if (hasStock && !pricesSynced) syncPrices(false);
         const goalSelect = document.querySelector("#asset-form select[name=goal_id]");
         if (goalSelect) goalSelect.innerHTML = goalOptions(Number(goalSelect.value));
       } catch (err) {
-        document.getElementById("assets-grid").innerHTML = '<p class="muted">Could not load assets: ' + esc(err.message) + "</p>";
+        document.getElementById("assets-grid").innerHTML = '<div class="alert alert-error" role="alert"><span>Could not load assets: ' + esc(err.message) + "</span></div>";
       }
     }
 
-    function renderKpis(list) {
-      const gain = scaled(list.total_value, 2) - scaled(list.total_cost, 2);
-      const kpi = (label, value, cls) => '<div class="kpi"><span class="kpi-label">' + label + '</span><span class="kpi-value ' + (cls || "") + '">Rp. ' + fmtMoney(value) + "</span></div>";
+    // Net worth: every amount is computed by the server; the page only formats and draws it.
+    let assetList = { items: [] };
+    let assetFilter = ""; // asset type, empty = all
+    let assetSort = "value";
+    let netWorth = null;
+    let allocView = "classes";
+    let fxSynced = false; // automatic refresh runs at most once per page load
+    let pricesSynced = false; // same, for stock prices
+
+    // Fixed per class and currency, so a color never changes meaning.
+    const CHART_COLORS = {
+      "Liquid": 1, "Mutual Fund": 2, "Bond": 3, "Gold": 4, "Stock": 5, "Deposit": 6, "Owed to you": 7,
+      "IDR": 1, "JPY": 2, "MYR": 3, "SGD": 4, "USD": 5, "EUR": 6, "AUD": 7
+    };
+    const chartColor = key => "--series: var(--chart-" + (CHART_COLORS[key] || "other") + ")";
+    const rp = v => '<span class="cur">Rp.</span> ' + fmtMoney(v);
+    const isNegative = v => String(v).startsWith("-") && Number(v) !== 0;
+
+    // "+ 1,000.00" in green or "− 1,000.00" in red; zero stays plain.
+    function signedMoney(v) {
+      if (!Number(v)) return fmtMoney(String(v).replace("-", ""));
+      const neg = isNegative(v);
+      return '<span class="' + (neg ? "neg" : "pos") + '">' + (neg ? "− " : "+ ") + fmtMoney(String(v).replace("-", "")) + "</span>";
+    }
+
+    function signedPercent(p) {
+      return (isNegative(p) ? "−" : Number(p) ? "+" : "") + esc(String(p).replace("-", "")) + "%";
+    }
+
+    async function loadNetWorth() {
+      try {
+        netWorth = await getJSON("/assets/networth" + ownerQueryString);
+      } catch (err) {
+        const message = '<div class="alert alert-error" role="alert"><span>Could not load net worth: ' + esc(err.message) + "</span></div>";
+        ["asset-kpis", "asset-allocation", "asset-health", "networth-liquid", "asset-types", "networth-debt", "fx-rates"].forEach(id => document.getElementById(id).innerHTML = "");
+        document.getElementById("networth-alerts").innerHTML = message;
+        return;
+      }
+      renderNetWorth();
+      if (netWorth.rates_old && netWorth.rates.length > 0 && !fxSynced) syncRates(false);
+    }
+
+    const COUPON_BADGES = { "Upcoming": "badge-info", "Due": "badge-warning", "Not received": "badge-expense", "Received": "badge-income" };
+    const fmtDate = d => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
+
+    async function loadBondSchedule() {
+      const el = document.getElementById("bond-schedule");
+      let s;
+      try {
+        s = await getJSON("/assets/bond-schedule" + ownerQueryString);
+      } catch (err) {
+        el.innerHTML = '<div class="alert alert-error" role="alert"><span>Could not load bond dates: ' + esc(err.message) + "</span></div>";
+        return;
+      }
+      const item = c => '<div class="asset-item"><div class="asset-head"><span class="asset-name">' + esc(fmtDate(c.pay_date)) + " · " + esc(c.name) + ownerSuffix(c.owner_id) + "</span>"
+        + '<span class="badge ' + COUPON_BADGES[c.status] + '">' + esc(c.status) + "</span></div>"
+        + '<div class="muted">' + (c.received ? "Received " + fmtMoney(c.received) + (c.expected ? " · " : "") : "")
+        + (c.expected ? "Expected " + fmtMoney(c.expected) + " after tax" : c.received ? "" : "Add the coupon rate to see the amount")
+        + (c.differs ? ' <span class="badge badge-warning">Check amount</span>' : "") + "</div>"
+        + (c.suggestion ? '<div class="asset-head"><span class="muted">Possible match: income of ' + fmtMoney(c.suggestion.amount) + " on " + esc(fmtDate(c.suggestion.date)) + "</span>"
+          + '<button type="button" class="btn btn-sm bond-link-btn" data-id="' + c.suggestion.transaction_id + '" data-asset="' + c.asset_id + '">Link as coupon</button></div>' : "")
+        + "</div>";
+      const upcoming = s.coupons.filter(c => c.status === "Upcoming");
+      const received = s.coupons.filter(c => c.status === "Received");
+      const more = (key, label, items) => items.length === 0 ? "" : '<details data-key="' + key + '"><summary>' + label + " (" + items.length + ")</summary>" + items.map(item).join("") + "</details>";
+      const days = m => m.days < 0 ? "matured" : m.days === 0 ? "today" : m.days < 365 ? "in " + m.days + " days" : "in " + (m.days / 365.25).toFixed(1) + " years";
+      const html = s.missing.map(m => '<div class="alert alert-warning" role="status"><span>' + esc(m.name) + ownerSuffix(m.owner_id) + ": add its " + esc(m.fields.join(", ")) + " under Edit.</span></div>").join("")
+        + s.coupons.filter(c => c.status === "Not received" || c.status === "Due").map(item).join("")
+        + upcoming.slice(0, 4).map(item).join("")
+        + more("bond-later", "Later, next 12 months", upcoming.slice(4)) + more("bond-received", "Received", received)
+        + (s.maturities.length === 0 ? "" : "<h3>Maturity</h3>" + s.maturities.map(m => '<div class="asset-item"><div class="asset-head"><span class="asset-name">' + esc(m.name) + ownerSuffix(m.owner_id) + "</span>"
+          + '<span class="muted">' + esc(fmtDate(m.date)) + " · " + (m.days <= 90 ? '<span class="badge badge-warning">' + days(m) + "</span>" : days(m)) + "</span></div></div>").join(""));
+      renderKeepingOpen(el, html || '<div class="empty-state">No open bonds.</div>');
+    }
+
+    document.addEventListener("click", async function (e) {
+      const linkBtn = e.target.closest(".bond-link-btn");
+      const btn = linkBtn || e.target.closest("#bond-calendar-btn");
+      if (!btn) return;
+      btn.disabled = true;
+      btn.setAttribute("aria-busy", "true");
+      try {
+        if (linkBtn) {
+          await sendJSON("POST", "/transactions/" + btn.dataset.id + "/coupon", { asset_id: parseInt(btn.dataset.asset, 10) });
+          await loadAssetsPage();
+        } else {
+          const r = await postJSON("/assets/bond-calendar/sync", {});
+          showToast("Calendar synced: " + r.created + " added, " + r.updated + " updated, " + r.removed + " removed.", "success");
+        }
+      } catch (err) {
+        showToast((linkBtn ? "Could not link coupon: " : "") + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.removeAttribute("aria-busy");
+      }
+    });
+
+    async function syncPrices(manual) {
+      pricesSynced = true;
+      const btn = document.getElementById("price-sync-btn");
+      btn.disabled = true;
+      btn.setAttribute("aria-busy", "true");
+      try {
+        const result = await postJSON("/stock-prices/sync", {});
+        if (!result.configured) {
+          if (manual) showToast("No price sheet yet. Save its link in resources/stock-prices-url.txt.", "info");
+          return;
+        }
+        if (result.warnings.length > 0) showToast("Stock prices: " + result.warnings.join("; "), "warning");
+        else if (manual) showToast("Stock prices updated.", "success");
+        if (result.saved > 0) await loadAssetsPage();
+      } catch (err) {
+        showToast("Could not refresh stock prices: " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.removeAttribute("aria-busy");
+      }
+    }
+
+    async function syncRates(manual) {
+      fxSynced = true;
+      const btn = document.getElementById("fx-sync-btn");
+      btn.disabled = true;
+      btn.setAttribute("aria-busy", "true");
+      try {
+        const result = await postJSON("/fx-rates/sync", {});
+        if (result && result.warnings.length > 0) showToast("Exchange rates: " + result.warnings.join("; "), "warning");
+        else if (manual) showToast("Exchange rates updated.", "success");
+        await loadNetWorth();
+        goalState = await getJSON("/goals" + ownerQueryString); // goals count foreign accounts too
+        renderGoals();
+      } catch (err) {
+        showToast("Could not refresh exchange rates: " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.removeAttribute("aria-busy");
+      }
+    }
+
+    function renderNetWorth() {
+      const n = netWorth;
+      const kpi = (label, value, hint, cls) => '<div class="kpi"><span class="kpi-label">' + label + '</span><span class="kpi-value ' + (cls || "") + '">' + value + '</span><span class="kpi-hint">' + hint + "</span></div>";
+      const gainSign = isNegative(n.invest_gain) ? "− " : Number(n.invest_gain) ? "+ " : "";
       document.getElementById("asset-kpis").innerHTML =
-        kpi("Value", list.total_value) + kpi("Cost", list.total_cost) + kpi("Gain", centsToString(gain), gain < 0n ? "neg" : "pos");
+        kpi("Net worth", rp(n.net_worth), "Assets minus debt")
+        + kpi("Total assets", rp(n.total_assets), "Liquid, investments and owed to you")
+        + kpi("Debt", rp(n.debt_total), n.health.debt_percent ? esc(n.health.debt_percent) + "% of assets" : "Credit and debt accounts")
+        + kpi("Investment gain", gainSign + rp(n.invest_gain.replace("-", "")),
+          (n.gain_percent ? signedPercent(n.gain_percent) + " on cost" : "No investments yet") + ", not yet sold",
+          isNegative(n.invest_gain) ? "neg" : Number(n.invest_gain) ? "pos" : "");
+
+      const alerts = [];
+      if (n.missing_rates.length > 0) alerts.push("No exchange rate for " + n.missing_rates.map(esc).join(", ") + ". These balances are not in the totals.");
+      if (n.closed_count > 0) alerts.push(n.closed_count + (n.closed_count === 1 ? " closed account still has a balance. It is" : " closed accounts still have a balance. They are") + " not counted.");
+      document.getElementById("networth-alerts").innerHTML = alerts.map(a => '<div class="alert alert-warning" role="status"><span>' + a + "</span></div>").join("");
+
+      renderAllocation();
+      renderHealth(n.health);
+      renderSheet(n);
+      renderRates(n);
+    }
+
+    // Number() only sizes the slices; amounts and percentages come from the server.
+    function renderAllocation() {
+      const slices = netWorth[allocView];
+      const el = document.getElementById("asset-allocation");
+      const total = slices.reduce((sum, x) => sum + Number(x.amount), 0);
+      if (!(total > 0)) {
+        el.innerHTML = '<div class="empty-state">No assets yet.</div>';
+        return;
+      }
+      const R = 78, around = 2 * Math.PI * R, gap = slices.length > 1 ? 2 : 0;
+      let start = 0;
+      const arcs = slices.map(x => {
+        const length = Number(x.amount) / total * around;
+        const arc = '<circle class="donut-slice" style="' + chartColor(x.key) + '" cx="100" cy="100" r="' + R + '" stroke-dasharray="' + Math.max(length - gap, 1) + " " + around
+          + '" stroke-dashoffset="' + (-start) + '"><title>' + esc(x.key) + " · Rp. " + fmtMoney(x.amount) + " · " + esc(x.percent) + "%</title></circle>";
+        start += length;
+        return arc;
+      }).join("");
+      const short = new Intl.NumberFormat("id", { notation: "compact", maximumFractionDigits: 1 }).format(total);
+      const overdrawn = netWorth.liquid.some(g => g.accounts.some(a => isNegative(a.balance)));
+      el.innerHTML = '<div class="alloc"><svg class="donut" viewBox="0 0 200 200" role="img" aria-label="Allocation; the list beside it has every value"><g transform="rotate(-90 100 100)">' + arcs + "</g>"
+        + '<text x="100" y="98" class="donut-total">' + esc(short) + '</text><text x="100" y="118" class="donut-label">rupiah</text></svg>'
+        + '<ul class="alloc-legend">' + slices.map(x => {
+          const name = ASSET_TYPES.includes(x.key)
+            ? '<button type="button" class="alloc-filter" data-asset-type="' + esc(x.key) + '" title="Show these holdings">' + esc(x.key) + "</button>" : "<span>" + esc(x.key) + "</span>";
+          return '<li><i class="dot" style="' + chartColor(x.key) + '"></i>' + name + '<span class="alloc-amt">' + fmtMoney(x.amount) + "</span><strong>" + esc(x.percent) + "%</strong></li>";
+        }).join("") + "</ul></div>"
+        + (overdrawn ? '<p class="muted nw-note">Overdrawn accounts are left out of this chart.</p>' : "");
+    }
+
+    function renderHealth(h) {
+      const check = (label, value, kind, status, note) => '<li><div class="cat-item-top"><span class="cat-name">' + label + '</span><span class="health-value">' + value + '</span></div>'
+        + '<div class="health-note"><span class="badge badge-' + kind + '">' + status + '</span><span class="muted">' + note + "</span></div></li>";
+      const items = [];
+      if (h.runway_months) {
+        const m = Number(h.runway_months);
+        items.push(check("Emergency runway", esc(h.runway_months) + " months", m < 3 ? "warning" : "income", m < 3 ? "Below guide" : m <= 6 ? "Within guide" : "Above guide",
+          "Guide 3–6 months. Liquid funds ÷ Rp. " + fmtMoney(h.monthly_expense) + " a month (average of the last " + h.expense_months + " full " + (h.expense_months === 1 ? "month" : "months") + ")."
+          + (m > 6 ? " The surplus could be invested." : "")));
+      } else {
+        items.push(check("Emergency runway", "–", "info", "No data", "Needs at least one full month of expenses."));
+      }
+      if (h.debt_percent) {
+        const high = Number(h.debt_percent) >= 50;
+        items.push(check("Debt to assets", esc(h.debt_percent) + "%", high ? "warning" : "income", high ? "High" : "Within guide", "Guide: under 50%."));
+      }
+      if (h.largest_percent) {
+        const high = Number(h.largest_percent) > 25;
+        items.push(check("Largest holding", esc(h.largest_percent) + "%", high ? "warning" : "income", high ? "Concentrated" : "Within guide",
+          esc(h.largest_name) + ", share of investments. Guide: up to 25%; a government bond or a diversified fund can be higher."));
+        items.push(check("Values to update", String(h.stale_count), h.stale_count > 0 ? "warning" : "income", h.stale_count > 0 ? "Out of date" : "Up to date",
+          "Holdings with no value set in the last 30 days."));
+      }
+      document.getElementById("asset-health").innerHTML = '<ul class="cat-list">' + items.join("") + "</ul>";
+    }
+
+    function renderSheet(n) {
+      const head = (title, total) => '<div class="sheet-head"><h3>' + title + "</h3><strong>" + rp(total) + "</strong></div>";
+      const none = text => '<p class="muted nw-note">' + text + "</p>";
+      const own = a => a.currency === "IDR" ? "" : esc(a.currency) + " " + fmtMoney(a.balance);
+      const inRupiah = a => a.converted ? fmtMoney(a.amount) : "no rate";
+      const row = (name, detail, amount) => '<li><span class="sheet-name">' + name + (detail ? '<span class="muted">' + detail + "</span>" : "") + '</span><span class="sheet-amt">' + amount + "</span></li>";
+
+      renderKeepingOpen(document.getElementById("networth-liquid"), head("Liquid", n.liquid_total)
+        + (n.liquid.length === 0 ? none("No accounts yet.") : n.liquid.map(g => '<details class="sheet-group" data-key="liquid-' + esc(g.currency) + '"><summary><span class="sheet-name">' + esc(g.currency)
+          + '<span class="muted">' + g.accounts.length + (g.accounts.length === 1 ? " account" : " accounts") + (g.currency === "IDR" ? "" : " · " + own(g)) + "</span></span>"
+          + '<span class="sheet-amt">' + inRupiah(g) + "</span></summary><ul class=\"sheet-list\">"
+          + g.accounts.map(a => row(esc(a.name) + ownerSuffix(a.owner_id) + (isNegative(a.balance) ? ' <span class="badge badge-warning">Check balance</span>' : ""), own(a), inRupiah(a))).join("")
+          + "</ul></details>").join("")));
+
+      document.getElementById("asset-types").innerHTML = head("Investments", n.invest_value)
+        + (n.investments.length === 0 ? none("No investments yet.") : '<ul class="sheet-list">' + n.investments.map(t =>
+          row('<button type="button" class="alloc-filter" data-asset-type="' + esc(t.type) + '" title="Show these holdings">' + esc(t.type) + "</button>",
+            t.count + (t.count === 1 ? " holding · " : " holdings · ") + esc(t.percent) + "% · Gain " + signedMoney(t.gain), fmtMoney(t.value))).join("") + "</ul>");
+
+      const line = a => row(esc(a.name) + ownerSuffix(a.owner_id),
+        [esc(a.kind), own(a), a.used_percent ? esc(a.used_percent) + "% of " + fmtMoney(a.limit) + " limit" : ""].filter(Boolean).join(" · "), inRupiah(a));
+      document.getElementById("networth-debt").innerHTML = head("Debt", n.debt_total)
+        + (n.debts.length === 0 ? none("No debt.") : '<ul class="sheet-list">' + n.debts.map(line).join("") + "</ul>")
+        + head("Owed to you", n.owed_total)
+        + (n.owed_to_you.length === 0 ? none("Nothing outstanding.") : '<ul class="sheet-list">' + n.owed_to_you.map(line).join("") + "</ul>");
+    }
+
+    function renderRates(n) {
+      document.getElementById("fx-sync-btn").hidden = n.rates.length === 0;
+      document.getElementById("fx-rates").innerHTML = n.rates.length === 0 ? '<div class="empty-state">No foreign currency accounts.</div>'
+        : '<ul class="sheet-list">' + n.rates.map(r => '<li class="fx-row"><div class="cat-item-top"><strong>' + esc(r.currency) + "</strong>"
+          + '<a href="https://www.google.com/finance/quote/' + encodeURIComponent(r.currency) + '-IDR" target="_blank" rel="noopener noreferrer">Google Finance</a></div>'
+          + '<dl><dt>BCA buys</dt><dd>' + (r.buy ? fmtMoney(r.buy) : "–") + "</dd><dt>BCA sells</dt><dd>" + (r.sell ? fmtMoney(r.sell) : "–") + "</dd>"
+          + "<dt>Market</dt><dd>" + (r.market ? fmtMoney(Number(r.market).toFixed(2)) : "–") + "</dd>"
+          + (r.difference ? "<dt>BCA buy vs market</dt><dd>" + signedPercent(r.difference) + "</dd>" : "") + "</dl>"
+          + '<span class="muted">' + (r.used === "BCA" ? "BCA e-Rate " + esc(r.quoted_at) : r.used ? "Using the market rate, " + esc(r.market_at) : "No rate yet") + "</span></li>").join("") + "</ul>"
+          + '<p class="muted nw-note">Rupiah per 1 unit. Balances use the BCA e-Rate buy price: what BCA pays you. Market: <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer">Rates By Exchange Rate API</a>.</p>';
+    }
+
+    function setAssetFilter(type) {
+      assetFilter = type;
+      renderAssets(assetList);
+    }
+
+    document.addEventListener("click", function (e) {
+      const view = e.target.closest("[data-alloc-view]");
+      const type = e.target.closest("[data-asset-type]");
+      if (view) {
+        allocView = view.dataset.allocView;
+        document.querySelectorAll("[data-alloc-view]").forEach(b => b.setAttribute("aria-pressed", String(b === view)));
+        if (netWorth) renderAllocation();
+      } else if (type) {
+        const key = type.dataset.assetType;
+        setAssetFilter(key);
+        if (type.classList.contains("alloc-filter")) document.getElementById("holdings").scrollIntoView({ block: "start" });
+        else Array.from(document.querySelectorAll(".asset-filter")).find(b => b.dataset.assetType === key)?.focus(); // the chips were drawn again
+      } else if (e.target.id === "price-sync-btn") {
+        syncPrices(true);
+      } else if (e.target.id === "fx-sync-btn") {
+        syncRates(true);
+      }
+    });
+
+    document.addEventListener("change", function (e) {
+      if (e.target.id !== "asset-sort") return;
+      assetSort = e.target.value;
+      renderAssets(assetList);
+      document.getElementById("asset-sort").focus();
+    });
+
+    // "USD 500.00 (Rp. 9,162,500.00)" for a foreign account, the plain amount for rupiah.
+    function goalCounted(s) {
+      if (s.currency === "IDR") return fmtMoney(s.counted);
+      return esc(s.currency) + " " + fmtMoney(s.counted) + (s.converted ? " (Rp. " + fmtMoney(s.rupiah) + ")" : " (no exchange rate, not counted)");
     }
 
     function renderGoals() {
@@ -1409,29 +2111,41 @@
         const sources = g.sources || [];
         const linked = new Set(sources.map(s => s.account_id));
         const free = goalState.accounts.find(a => !linked.has(a.id));
-        const editor = '<details data-key="goal-' + g.id + '"><summary>Target and accounts</summary>'
-          + '<form class="inline-form goal-target-form">'
+        const targetForm = '<form class="inline-form goal-target-form">'
           + '<label>Target (empty removes)<input type="text" name="amount" inputmode="decimal" autocomplete="off" value="' + esc(g.target) + '"></label>'
-          + '<button type="submit" class="btn">Save</button></form>'
-          + "<ul>" + sources.map(s => "<li><span>" + esc(s.name) + " · counts " + fmtMoney(s.counted)
-            + (s.amount ? " of " + fmtMoney(s.amount) : " (rest of balance)") + "</span>"
-            + '<button type="button" class="btn goal-unlink-btn" data-account-id="' + s.account_id + '">Remove</button></li>').join("") + "</ul>"
+          + '<label>Target date (optional)<input type="date" name="target_date" value="' + esc(g.target_date) + '"></label>'
+          + '<button type="submit" class="btn">Save</button></form>';
+        const editor = '<details data-key="goal-' + g.id + '"><summary>Target and accounts</summary>'
+          + targetForm
+          + "<ul>" + sources.map(s => "<li><span>" + esc(s.name) + " · counts " + goalCounted(s)
+            + (s.amount ? " of " + (s.currency === "IDR" ? "" : esc(s.currency) + " ") + fmtMoney(s.amount) : " (rest of balance)") + "</span>"
+            + '<button type="button" class="btn btn-sm goal-unlink-btn" data-account-id="' + s.account_id + '">Remove</button></li>').join("") + "</ul>"
           + '<form class="inline-form goal-account-form">'
           + '<label>Account<select name="account_id" required>'
-          + goalState.accounts.map(a => option(a.id, a.name + (linked.has(a.id) ? " (change)" : ""), free && a.id === free.id)).join("")
+          + goalState.accounts.map(a => option(a.id, a.name + (a.currency === "IDR" ? "" : " · " + a.currency) + (linked.has(a.id) ? " (change)" : ""), free && a.id === free.id)).join("")
           + "</select></label>"
-          + '<label>Amount (empty = rest)<input type="text" name="amount" inputmode="decimal" autocomplete="off"></label>'
+          + '<label>Amount in the account\'s currency (empty = rest)<input type="text" name="amount" inputmode="decimal" autocomplete="off"></label>'
           + '<button type="submit" class="btn">Link</button></form></details>';
-        const allOwners = "<ul>" + sources.map(s => "<li><span>" + esc(s.name) + ownerSuffix(s.owner_id) + "</span>" + fmtMoney(s.counted) + "</li>").join("") + "</ul>";
+        const allOwners = "<ul>" + sources.map(s => "<li><span>" + esc(s.name) + ownerSuffix(s.owner_id) + "</span>" + goalCounted(s) + "</li>").join("") + "</ul>";
+        let plan = "";
+        if (g.monthly) {
+          plan = "Save Rp. " + fmtMoney(g.monthly) + " / month for " + g.months_left
+            + (g.months_left === 1 ? " month" : " months") + " (until " + g.target_date + ")";
+        } else if (g.remaining) {
+          plan = Number(g.remaining) > 0
+            ? "Target date " + g.target_date + " passed · Rp. " + fmtMoney(g.remaining) + " short"
+            : "Target reached";
+        }
         return '<div class="goal-card" data-goal-id="' + g.id + '">'
-          + "<h3>" + esc(g.name) + "</h3>"
-          + '<span class="goal-total">Rp. ' + fmtMoney(g.total) + "</span>"
+          + '<div class="goal-head"><h3>' + esc(g.name) + '</h3><button type="button" class="btn btn-sm btn-danger goal-delete-btn" aria-label="Delete goal ' + esc(g.name) + '">Delete</button></div>'
+          + '<span class="goal-total"><span class="cur">Rp.</span> ' + fmtMoney(g.total) + "</span>"
           + (g.target
             ? '<div class="bar-track"><div class="bar-fill bar-asset" style="width:' + Math.max(0, Math.min(100, Number(g.percent))) + '%"></div></div>'
-              + '<span class="muted">' + esc(g.percent) + "% of Rp. " + fmtMoney(g.target) + (OWNER_ID ? "" : " (all targets)") + "</span>"
+              + '<span class="muted">' + esc(g.percent) + "% of Rp. " + fmtMoney(g.target) + "</span>"
             : '<span class="muted">No target set</span>')
+          + (plan ? "<strong>" + esc(plan) + "</strong>" : "")
           + '<span class="muted">Assets ' + fmtMoney(g.assets) + " · Accounts " + fmtMoney(g.accounts) + "</span>"
-          + (OWNER_ID ? editor : allOwners)
+          + (OWNER_ID ? editor : allOwners + '<details data-key="goal-' + g.id + '"><summary>Target</summary>' + targetForm + "</details>")
           + "</div>";
       }).join(""));
     }
@@ -1441,7 +2155,7 @@
       const el = document.getElementById("asset-trend");
       const max = Math.max(...points.map(p => Math.max(Number(p.cost), Number(p.value))));
       if (!(max > 0)) {
-        el.innerHTML = '<p class="muted">No data yet.</p>';
+        el.innerHTML = '<div class="empty-state">No data yet.</div>';
         return;
       }
       const W = 640, H = 240, left = 52, right = 24, top = 10, bottom = 24;
@@ -1462,47 +2176,78 @@
         + "</tbody></table></details>");
     }
 
-    function renderTypes(list) {
-      const totals = {};
-      list.items.filter(a => !a.closed).forEach(a => {
-        totals[a.type] = (totals[a.type] || 0n) + scaled(a.current_value || a.cost, 2);
-      });
-      const all = Object.values(totals).reduce((sum, v) => sum + v, 0n);
-      document.getElementById("asset-types").innerHTML = all <= 0n ? '<p class="muted">No data yet.</p>'
-        : '<ul class="cat-list">' + Object.entries(totals).sort((a, b) => (b[1] > a[1] ? 1 : -1)).map(([type, v]) => {
-          const pct = Number(v * 1000n / all) / 10;
-          return '<li><div class="cat-item-top"><span class="cat-name">' + esc(type) + '</span><span class="cat-amt">' + fmtMoney(centsToString(v)) + "<em>" + pct + "%</em></span></div>"
-            + '<div class="bar-track"><div class="bar-fill bar-asset" style="width:' + pct + '%"></div></div></li>';
-        }).join("") + "</ul>";
+    const assetValue = a => scaled(a.current_value || a.cost, 2);
+    const gainPercent = a => a.gain && Number(a.cost) > 0 ? Number(a.gain) / Number(a.cost) * 100 : null;
+
+    function sortAssets(items) {
+      const byValue = (a, b) => assetValue(b) > assetValue(a) ? 1 : assetValue(b) < assetValue(a) ? -1 : 0;
+      return items.slice().sort({
+        value: byValue,
+        gain: (a, b) => (gainPercent(b) ?? -Infinity) - (gainPercent(a) ?? -Infinity) || byValue(a, b),
+        maturity: (a, b) => (a.maturity_date || "9999").localeCompare(b.maturity_date || "9999") || byValue(a, b),
+        name: (a, b) => a.name.localeCompare(b.name)
+      }[assetSort]);
+    }
+
+    function renderAssetFilters(open) {
+      const el = document.getElementById("asset-filters");
+      const chip = (type, label, count) => '<button type="button" class="day-chip asset-filter' + (assetFilter === type ? " is-selected" : "") + '" data-asset-type="' + esc(type) + '" aria-pressed="' + (assetFilter === type) + '">' + esc(label) + "<em>" + count + "</em></button>";
+      const shown = open.filter(a => !assetFilter || a.type === assetFilter);
+      const sum = f => shown.reduce((total, a) => total + f(a), 0n);
+      const value = sum(assetValue), cost = sum(a => scaled(a.cost, 2));
+      el.innerHTML = '<div class="asset-filter-row"><div class="asset-chips" role="group" aria-label="Filter by type">' + chip("", "All", open.length)
+        + ASSET_TYPES.filter(t => open.some(a => a.type === t)).map(t => chip(t, t, open.filter(a => a.type === t).length)).join("") + "</div>"
+        + '<label>Sort by <select id="asset-sort">' + option("value", "Value", assetSort === "value") + option("gain", "Gain %", assetSort === "gain")
+        + option("maturity", "Maturity", assetSort === "maturity") + option("name", "Name", assetSort === "name") + "</select></label></div>"
+        + '<p class="asset-subtotal"><strong>' + rp(centsToString(value)) + '</strong> <span class="muted">Cost ' + fmtMoney(centsToString(cost)) + " · Gain " + signedMoney(centsToString(value - cost)) + "</span></p>";
     }
 
     function renderAssets(list) {
       const el = document.getElementById("assets-grid");
       if (list.items.length === 0) {
-        el.innerHTML = '<p class="muted">No assets yet.</p>';
+        document.getElementById("asset-filters").innerHTML = "";
+        el.innerHTML = '<div class="empty-state">No investments yet.</div>';
         return;
       }
+      const allOpen = list.items.filter(a => !a.closed);
+      if (assetFilter && !allOpen.some(a => a.type === assetFilter)) assetFilter = ""; // the last one was sold
+      renderAssetFilters(allOpen);
       const goalName = id => (goalState.goals.find(g => g.id === id) || {}).name;
       const editForm = (field, label, control, button) => '<form class="inline-form asset-edit-form" data-field="' + field + '"><label>' + label + control + '</label><button type="submit" class="btn">' + button + "</button></form>";
       const row = a => '<div class="asset-item" data-asset-id="' + a.id + '">'
         + '<div class="asset-head"><span class="asset-name">' + esc(a.name) + ownerSuffix(a.owner_id) + "</span>"
-        + (a.closed ? "" : "<strong>Rp. " + fmtMoney(a.current_value || a.cost) + "</strong>") + "</div>"
+        + (a.closed ? "" : '<strong class="asset-value"><span class="cur">Rp.</span> ' + fmtMoney(a.current_value || a.cost) + "</strong>") + "</div>"
         + '<div class="muted">' + esc(a.type)
         + (a.closed ? "" : (a.quantity ? " · Qty " + esc(a.quantity) : "") + " · Cost " + fmtMoney(a.cost)
-          + (a.gain ? " · Gain " + fmtMoney(a.gain) : " · no value set"))
+          + (a.average_cost ? " · Avg " + fmtMoney(a.average_cost) : "") + (a.price ? " · Price " + fmtMoney(a.price) : "")
+          + (a.gain ? " · Gain " + signedMoney(a.gain) + " (" + signedPercent(gainPercent(a).toFixed(1)) + ")" : "")
+          + (a.valued_at ? " · Valued " + esc(a.valued_at) : ""))
         + (a.realized ? " · Realized " + fmtMoney(a.realized) : "")
         + (a.maturity_date && !a.closed ? (a.matured ? " · <strong>Matured " : " · <strong>Matures ") + esc(a.maturity_date) + "</strong>" : "")
         + (goalName(a.goal_id) ? ' · <span class="pill">' + esc(goalName(a.goal_id)) + "</span>" : "")
+        + (a.value_stale && !a.closed ? ' <span class="badge badge-warning">' + (a.valued_at ? "Update value" : "No value set") + "</span>" : "")
         + "</div>"
+        + (a.type !== "Bond" ? "" : '<div class="muted">'
+          + (a.coupon_rate ? "Coupon " + esc(a.coupon_rate) + "% p.a." + (a.face_value ? " on " + fmtMoney(a.face_value) : "") + " · " : "")
+          + (a.yield ? "Yield " + esc(a.yield) + "% · " : "")
+          + "Coupons received " + fmtMoney(a.coupons_received) + " · Capital gain " + fmtMoney(a.capital_gain)
+          + " · <strong>Total return " + fmtMoney(a.total_return) + (a.return_percent ? " (" + esc(a.return_percent) + "%)" : "") + "</strong></div>")
         + (a.closed ? "" : '<details data-key="edit-' + a.id + '"><summary>Edit</summary>'
           + editForm("value", "Current value (empty clears)", '<input type="text" name="v" inputmode="decimal" autocomplete="off" value="' + esc(a.current_value) + '">', "Save value")
+          + editForm("quantity", "Units held now", '<input type="text" name="v" inputmode="decimal" required autocomplete="off" value="' + esc(a.quantity) + '">', "Save units")
           + editForm("maturity", "Maturity", '<input type="date" name="v" value="' + esc(a.maturity_date) + '">', "Save date")
           + editForm("goal", "Goal", '<select name="v">' + goalOptions(a.goal_id) + "</select>", "Save goal")
+          + (a.type !== "Bond" ? "" : '<form class="inline-form asset-edit-form" data-field="coupon">'
+            + '<label>Coupon % per year<input type="text" name="rate" inputmode="decimal" autocomplete="off" value="' + esc(a.coupon_rate) + '"></label>'
+            + '<label>Face value (empty = cost)<input type="text" name="face" inputmode="decimal" autocomplete="off" value="' + esc(a.face_value) + '"></label>'
+            + '<label>Paid every<select name="months">' + [["", "Not set"], [1, "Month"], [3, "3 months"], [6, "6 months"], [12, "Year"]].map(m => option(m[0], m[1], (a.coupon_months || "") === m[0])).join("") + "</select></label>"
+            + '<label>Track coupons from (empty = today)<input type="date" name="from" value="' + esc(a.coupon_from || "") + '"></label>'
+            + '<button type="submit" class="btn">Save coupon</button></form>')
           + "</details>")
         + '<details class="asset-history" data-key="history-' + a.id + '" data-id="' + a.id + '"><summary>History</summary><div class="table-scroll"></div></details>'
         + "</div>";
-      const open = list.items.filter(a => !a.closed);
-      const closed = list.items.filter(a => a.closed);
+      const open = sortAssets(allOpen.filter(a => !assetFilter || a.type === assetFilter));
+      const closed = list.items.filter(a => a.closed && (!assetFilter || a.type === assetFilter));
       renderKeepingOpen(el, open.map(row).join("")
         + (closed.length === 0 ? "" : '<details data-key="closed"><summary>Closed (' + closed.length + ")</summary>" + closed.map(row).join("") + "</details>"));
     }
@@ -1510,14 +2255,21 @@
     async function loadAssetHistory(details) {
       const box = details.querySelector("div");
       try {
-        const entries = await getJSON("/assets/" + details.dataset.id + "/entries");
-        box.innerHTML = "<table><thead><tr><th>Added</th><th>Type</th><th>Cost</th><th>Qty</th><th>Received</th><th>Profit/Loss</th><th></th></tr></thead><tbody>"
+        const [entries, coupons] = await Promise.all([
+          getJSON("/assets/" + details.dataset.id + "/entries"),
+          getJSON("/assets/" + details.dataset.id + "/coupons")
+        ]);
+        box.innerHTML = "<table class=\"asset-history-table\"><thead><tr><th>Added</th><th>Type</th><th>Cost</th><th>Qty</th><th>Received</th><th>Profit/Loss</th><th></th></tr></thead><tbody>"
           + entries.map(e => "<tr><td>" + esc(fmtWIB(e.inserted_at)) + "</td><td>" + esc(e.kind) + (e.transaction_id ? " #" + e.transaction_id : "") + "</td><td>" + fmtMoney(e.amount) + "</td><td>" + esc(e.quantity) + "</td>"
             + "<td>" + (e.proceeds ? fmtMoney(e.proceeds) : "") + "</td><td>" + (e.gain ? fmtMoney(e.gain) : "") + "</td>"
-            + '<td><button type="button" class="btn asset-undo-btn" data-id="' + e.id + '" data-kind="' + esc(e.kind) + '">' + (e.kind === "Opening" ? "Remove" : "Undo") + "</button></td></tr>").join("")
-          + "</tbody></table>";
+            + '<td><button type="button" class="btn btn-sm asset-undo-btn" data-id="' + e.id + '" data-kind="' + esc(e.kind) + '">' + (e.kind === "Opening" ? "Remove" : "Undo") + "</button></td></tr>").join("")
+          + "</tbody></table>"
+          + (coupons.length === 0 ? "" : "<table class=\"asset-history-table\"><thead><tr><th>Date</th><th>Coupon</th><th>Received</th><th></th></tr></thead><tbody>"
+            + coupons.map(c => "<tr><td>" + esc(c.date) + "</td><td>#" + c.transaction_id + "</td><td>" + fmtMoney(c.amount) + "</td>"
+              + '<td><button type="button" class="btn btn-sm coupon-unlink-btn" data-id="' + c.transaction_id + '">Unlink</button></td></tr>').join("")
+            + "</tbody></table>");
       } catch (err) {
-        box.innerHTML = '<p class="muted">Could not load history: ' + esc(err.message) + "</p>";
+        box.innerHTML = '<div class="alert alert-error" role="alert"><span>Could not load history: ' + esc(err.message) + "</span></div>";
       }
     }
 
@@ -1542,11 +2294,13 @@
           quantity: field("quantity"),
           current_value: field("current_value"),
           maturity_date: field("maturity_date"),
-          goal_id: parseInt(field("goal_id"), 10) || 0
+          goal_id: parseInt(field("goal_id"), 10) || 0,
+          coupon_rate: field("type") === "Bond" ? field("coupon_rate") : "",
+          face_value: field("type") === "Bond" ? field("face_value") : ""
         });
       } else if (form.classList.contains("goal-target-form")) {
         send = () => sendJSON("PUT", "/goals/" + goal.dataset.goalId + "/target",
-          { owner_id: parseInt(OWNER_ID, 10), amount: field("amount") });
+          { amount: field("amount"), target_date: field("target_date") });
       } else if (form.classList.contains("goal-account-form")) {
         send = () => sendJSON("PUT", "/goals/" + goal.dataset.goalId + "/accounts/" + field("account_id"),
           { amount: field("amount") });
@@ -1554,8 +2308,10 @@
         const kind = form.dataset.field;
         const body = {
           value: () => ({ current_value: field("v") }),
+          quantity: () => ({ quantity: field("v") }),
           maturity: () => ({ maturity_date: field("v") }),
-          goal: () => ({ goal_id: parseInt(field("v"), 10) })
+          goal: () => ({ goal_id: parseInt(field("v"), 10) }),
+          coupon: () => ({ coupon_rate: field("rate"), face_value: field("face"), coupon_months: field("months"), coupon_from: field("from") })
         }[kind];
         send = () => sendJSON("PUT", "/assets/" + form.closest("[data-asset-id]").dataset.assetId + "/" + kind, body());
       } else {
@@ -1565,9 +2321,10 @@
       try {
         await send();
         if (form.id === "goal-form" || form.id === "asset-form") form.reset();
+        toggleBondFields();
         await loadAssetsPage();
       } catch (err) {
-        alert("Could not save: " + err.message);
+        showToast("Could not save: " + err.message);
       }
     });
 
@@ -1578,7 +2335,28 @@
         await sendJSON("DELETE", "/goals/" + btn.closest("[data-goal-id]").dataset.goalId + "/accounts/" + btn.dataset.accountId);
         await loadAssetsPage();
       } catch (err) {
-        alert("Could not remove account: " + err.message);
+        showToast("Could not remove account: " + err.message);
+      }
+    });
+
+    document.addEventListener("click", async function (e) {
+      const btn = e.target.closest(".goal-delete-btn");
+      if (!btn) return;
+      const id = btn.closest("[data-goal-id]").dataset.goalId;
+      const goal = goalState.goals.find(g => String(g.id) === id);
+      btn.disabled = true;
+      try {
+        const links = await getJSON("/goals/" + id + "/links");
+        const question = 'Delete the goal "' + goal.name + '" and its target for all owners? This cannot be undone.\n\n'
+          + (links.length === 0 ? "Nothing is linked to it."
+            : "These will be unlinked, but not changed:\n" + links.map(l => "- " + l.name + " (" + (ownerNames[l.owner_id] || l.owner_id) + ")").join("\n"));
+        if (!confirm(question)) return;
+        await sendJSON("DELETE", "/goals/" + id);
+        await loadAssetsPage();
+      } catch (err) {
+        showToast("Could not delete goal: " + err.message);
+      } finally {
+        btn.disabled = false;
       }
     });
 
@@ -1613,11 +2391,11 @@
         if (!res.ok) throw new Error((await res.text()).trim() || res.statusText);
         sellable = (await res.json()).items.filter(a => !a.closed);
       } catch (err) {
-        alert("Could not load assets: " + err.message);
+        showToast("Could not load assets: " + err.message);
         return;
       }
       if (sellable.length === 0) {
-        alert("This owner has no asset to sell.");
+        showToast("This owner has no asset to sell.", "info");
         return;
       }
       showModal(
@@ -1642,6 +2420,52 @@
       const a = sellable.find(x => String(x.id) === fieldValue("sell-asset-id"));
       const cost = proportionalCost(a.cost, a.quantity, e.target.value.trim());
       if (cost) document.getElementById("sell-cost").value = cost;
+    });
+
+    // A sold or matured bond stays listed: its last coupon can arrive afterwards.
+    async function openCouponModal(btn) {
+      let bonds;
+      try {
+        bonds = (await getJSON("/assets?owner=" + encodeURIComponent(btn.dataset.owner))).items.filter(a => a.type === "Bond");
+      } catch (err) {
+        showToast("Could not load assets: " + err.message);
+        return;
+      }
+      if (bonds.length === 0) {
+        showToast("This owner has no bond.", "info");
+        return;
+      }
+      showModal(
+        '<div class="sync-box" data-coupon-id="' + esc(btn.dataset.id) + '"><h2>Coupon from bond</h2>'
+        + '<div class="muted">Received ' + esc(btn.dataset.amount) + ". It stays as Income.</div>"
+        + '<label>Bond<br><select id="coupon-asset-id">' + bonds.map(a => option(a.id, a.name + (a.closed ? " (closed)" : ""))).join("") + "</select></label>"
+        + '<div class="sync-actions"><button type="button" class="btn" id="asset-cancel">Cancel</button>'
+        + '<button type="button" class="btn btn-primary" id="coupon-confirm">Link</button></div></div>');
+    }
+
+    document.addEventListener("click", async function (e) {
+      const couponBtn = e.target.closest(".coupon-btn");
+      const unlinkBtn = e.target.closest(".coupon-unlink-btn");
+      if (couponBtn) {
+        openCouponModal(couponBtn);
+      } else if (e.target.id === "coupon-confirm") {
+        const box = e.target.closest("[data-coupon-id]");
+        try {
+          await sendJSON("POST", "/transactions/" + box.dataset.couponId + "/coupon",
+            { asset_id: parseInt(fieldValue("coupon-asset-id"), 10) });
+          closeModal();
+        } catch (err) {
+          showToast("Could not link coupon: " + err.message);
+        }
+      } else if (unlinkBtn) {
+        if (!confirm("Unlink this coupon? The income stays as it is.")) return;
+        try {
+          await sendJSON("DELETE", "/asset-coupons/" + unlinkBtn.dataset.id);
+          location.reload();
+        } catch (err) {
+          showToast("Could not unlink: " + err.message);
+        }
+      }
     });
 
     async function openToAssetModal(btn) {
@@ -1682,7 +2506,7 @@
           });
           location.reload(); // income totals changed
         } catch (err) {
-          alert("Could not sell: " + err.message);
+          showToast("Could not sell: " + err.message);
         }
       } else if (toAssetBtn) {
         openToAssetModal(toAssetBtn);
@@ -1697,7 +2521,7 @@
           await postJSON("/asset-entries/" + undoBtn.dataset.id + "/undo", {});
           location.reload(); // expense totals changed
         } catch (err) {
-          alert("Could not undo: " + err.message);
+          showToast("Could not undo: " + err.message);
         }
       } else if (t.id === "asset-cancel") {
         closeModal();
@@ -1712,13 +2536,154 @@
           });
           location.reload(); // expense totals changed
         } catch (err) {
-          alert("Could not move to asset: " + err.message);
+          showToast("Could not move to asset: " + err.message);
         }
       }
     });
 
+    // Schedule page: Google Calendar events, read-only.
+    let schedPeriod = "week";
+    let schedDate = ""; // "" = today
+
+    function loadSchedPeriod() {
+      const q = "period=" + encodeURIComponent(schedPeriod) + (schedDate ? "&date=" + encodeURIComponent(schedDate) : "");
+      return loadFragment("/dashboard/schedule/period?" + q, "sched-period");
+    }
+
+    function loadSchedule() {
+      return Promise.all([loadFragment("/dashboard/schedule/upcoming", "sched-upcoming"), loadSchedPeriod()]);
+    }
+
+    async function openSchedRules() {
+      const res = await fetch("/dashboard/schedule/rules");
+      if (!res.ok) {
+        showToast("Could not load activity rules.");
+        return;
+      }
+      document.getElementById("modal-content").innerHTML = await res.text();
+      document.getElementById("modal-overlay").style.display = "flex";
+    }
+
+    // Choose which Google calendars to import. The list comes from Google, so it can take a moment.
+    async function openSchedCalendars(button) {
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      let html = "";
+      try {
+        const res = await fetch("/dashboard/schedule/calendars");
+        if (!res.ok) throw new Error(await res.text());
+        html = await res.text();
+      } catch (err) {
+        showToast("Could not load calendars: " + err.message);
+      }
+      button.disabled = false;
+      button.removeAttribute("aria-busy");
+      button.focus(); // disabling dropped focus; the modal returns focus here on close
+      if (!html) return;
+      document.getElementById("modal-content").innerHTML = html;
+      document.getElementById("modal-overlay").style.display = "flex";
+    }
+
+    document.addEventListener("submit", async function (e) {
+      const f = e.target;
+      if (!f.classList.contains("sched-cal-form")) return;
+      e.preventDefault();
+      const status = f.querySelector("[role=status]");
+      const button = f.querySelector("[type=submit]");
+      const body = Array.from(f.querySelectorAll("select[data-calendar-id]"), s => ({
+        calendar_id: s.dataset.calendarId, name: s.dataset.calendarName, role: s.value
+      }));
+      button.disabled = true;
+      status.textContent = "";
+      try {
+        const res = await fetch("/schedule/calendars?owner=" + encodeURIComponent(f.dataset.owner), {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        });
+        if (!res.ok) throw new Error(await res.text());
+        status.textContent = "Saved. Click Sync calendar to import.";
+      } catch (err) {
+        showToast("Could not save calendars: " + err.message);
+      }
+      button.disabled = false;
+    });
+
+    let schedRulesChanged = false;
+
+    document.addEventListener("click", async function (e) {
+      const t = e.target;
+      if (t.dataset.schedPeriod) {
+        schedPeriod = t.dataset.schedPeriod;
+        schedDate = t.dataset.schedDate || "";
+        loadSchedPeriod();
+      } else if (t.id === "sched-sync-btn") {
+        t.disabled = true;
+        t.textContent = "Syncing…";
+        try {
+          // Every owner: overlaps and free time need both calendars up to date.
+          const res = await fetch("/schedule/sync", { method: "POST" });
+          const text = await res.text();
+          if (!res.ok) {
+            let msg = text;
+            try {
+              msg = JSON.parse(text).filter(r => !r.ok).map(r => r.name + ": " + r.error).join("\n") || text;
+            } catch (err) { /* plain-text error */ }
+            showToast("Calendar sync failed:\n" + msg);
+          }
+        } catch (err) {
+          showToast("Calendar sync failed: " + err.message);
+        }
+        t.disabled = false;
+        t.textContent = "Sync calendar";
+        loadSchedule();
+      } else if (t.id === "sched-rules-btn") {
+        openSchedRules();
+      } else if (t.id === "sched-calendars-btn") {
+        openSchedCalendars(t);
+      } else if (t.dataset.schedRuleDelete) {
+        if (!confirm("Delete this rule?")) return;
+        const res = await fetch("/schedule/rules/" + t.dataset.schedRuleDelete, { method: "DELETE" });
+        if (!res.ok) {
+          showToast("Could not delete rule: " + await res.text());
+          return;
+        }
+        schedRulesChanged = true;
+        openSchedRules();
+      } else if (t.hasAttribute("data-sched-rules-close")) {
+        closeModal();
+        if (schedRulesChanged) {
+          schedRulesChanged = false;
+          loadSchedule();
+        }
+      }
+    });
+
+    document.addEventListener("submit", async function (e) {
+      if (e.target.id !== "sched-rule-form") return;
+      e.preventDefault();
+      const f = e.target;
+      const res = await fetch("/schedule/rules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          keyword: f.keyword.value,
+          category_id: Number(f.category_id.value),
+          priority: Number(f.priority.value) || 0
+        })
+      });
+      if (!res.ok) {
+        showToast("Could not add rule: " + await res.text());
+        return;
+      }
+      schedRulesChanged = true;
+      openSchedRules();
+    });
+
     if (IS_ASSETS) {
       initAssetsPage();
+    } else if (IS_SCHEDULE) {
+      loadSchedule();
     } else {
       loadReceivables();
     }

@@ -1,0 +1,62 @@
+{{$a := .Account}}
+<h2>{{if $a}}Edit account{{else}}New account{{end}}</h2>
+<form id="account-config-form" class="form-stack" data-id="{{if $a}}{{$a.ID}}{{else}}0{{end}}"{{if $a}} data-has-balance="{{$a.HasBalance}}" data-was-closed="{{$a.IsClosed}}"{{end}}>
+  <div id="account-config-error" class="alert alert-error" role="alert" hidden><span></span></div>
+  <div class="field">
+    <label for="ac-name">Name</label>
+    <input type="text" id="ac-name" name="name" required maxlength="255"{{if $a}} value="{{$a.Name}}"{{if $a.NameLocked}} readonly aria-describedby="ac-name-help"{{end}}{{end}} />
+    {{if $a}}{{if $a.NameLocked}}<small id="ac-name-help" class="field-help">The Gmail import finds this account by name, so it cannot be renamed.</small>{{end}}{{end}}
+  </div>
+  <div class="form-row">
+    <div class="field">
+      <label for="ac-owner">Owner</label>
+      <select id="ac-owner" name="owner_id" required{{if $a}} disabled{{end}}>
+        {{if not $a}}<option value="">Choose an owner</option>{{end}}
+        {{range .Owners}}<option value="{{.ID}}"{{if $a}}{{if eq .ID $a.OwnerID}} selected{{end}}{{else if eq .ID $.SelectedOwnerID}} selected{{end}}>{{.DisplayName}}</option>{{end}}
+      </select>
+    </div>
+    <div class="field">
+      <label for="ac-group">Group</label>
+      <select id="ac-group" name="account_group_id" required>
+        <option value="">Choose a group</option>
+        {{range .Groups}}<option value="{{.ID}}"{{if $a}}{{if eq .ID $a.AccountGroupID}} selected{{end}}{{end}}>{{.Name}}</option>{{end}}
+      </select>
+    </div>
+  </div>
+  <div class="form-row">
+    <div class="field">
+      <label for="ac-currency">Currency</label>
+      <input type="text" id="ac-currency" name="currency" required maxlength="3" pattern="[A-Za-z]{3}" title="3-letter code, e.g. IDR or USD" value="{{if $a}}{{$a.Currency}}{{else}}IDR{{end}}"{{if $a}} disabled{{end}} />
+    </div>
+    <div class="field">
+      <label for="ac-number">Account number (optional)</label>
+      <input type="text" id="ac-number" name="account_number" maxlength="30" autocomplete="off" aria-describedby="ac-number-help"{{if $a}} value="{{$a.AccountNumber}}"{{end}} />
+      <small id="ac-number-help" class="field-help">Used by the Gmail import to match transfers.</small>
+    </div>
+  </div>
+  <div class="form-row">
+    {{if $a}}
+    <div class="field">
+      <label for="ac-status">Status</label>
+      <select id="ac-status" name="status">
+        <option value="O"{{if not $a.IsClosed}} selected{{end}}>Open</option>
+        <option value="C"{{if $a.IsClosed}} selected{{end}}>Closed</option>
+      </select>
+    </div>
+    {{else}}
+    <div class="field">
+      <label for="ac-balance">Initial balance</label>
+      <input type="number" step="0.01" inputmode="decimal" id="ac-balance" name="initial_balance" class="input-amount" aria-describedby="ac-balance-help" />
+      <small id="ac-balance-help" class="field-help">Negative if you owe, e.g. a credit card.</small>
+    </div>
+    {{end}}
+    <div class="field">
+      <label for="ac-limit">Credit limit (optional)</label>
+      <input type="number" step="0.01" min="0" inputmode="decimal" id="ac-limit" name="credit_limit" class="input-amount"{{if $a}} value="{{$a.CreditLimitRaw}}"{{end}} />
+    </div>
+  </div>
+  <div class="modal-actions">
+    <button type="button" class="btn" id="account-config-back">Back</button>
+    <button type="submit" class="btn btn-primary">{{if $a}}Save{{else}}Create account{{end}}</button>
+  </div>
+</form>

@@ -22,7 +22,7 @@ Constraints that changed:
 
 ## Rules
 
-- A transaction belongs to the owner of its source account. Transfers across owners are not supported, with one exception: `CreateTransactionDTO.AccountDestOwnerID` (0 = same owner) makes `CreateTransaction` look up the destination account in that owner instead. Only the BCA credit-card payment case in `app/gmail/bca.go` sets it.
+- A transaction belongs to the owner of its source account. Transfers across owners come only from BCA emails: `CreateTransactionDTO.AccountDestOwnerID` (0 = same owner) makes `CreateTransaction` look up the destination account in that owner instead. BCA credit-card payments (`bca.go`) and BCA account transfers (`bca_valas.go`) set it.
 - `CreateTransaction` requires `owner_id`. Source and destination accounts are looked up by name **within that owner**, unless `AccountDestOwnerID` is set (destination only).
 - `UpdateTransaction` takes the owner from the existing transaction's source account, never from the request, so a transaction cannot move to another owner's accounts.
 - `accounts.CreateAccount` and `CreateReceivable` require an owner.
@@ -59,7 +59,7 @@ Constraints that changed:
 ## Not implemented
 
 - Combined view across owners (planned: period filter defaulting to the current month; combined income, expense and net with a per-owner table; combined assets by shared account group; combined expense breakdown by category).
-- General cross-owner transfers (only the hard-coded card mapping above exists).
+- Cross-owner transfers outside BCA emails.
 - A UI to manage owners.
 - Owner checks on adjust balance, cancel and category update.
 

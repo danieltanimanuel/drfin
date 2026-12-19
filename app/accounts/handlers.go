@@ -32,6 +32,37 @@ func (h *Handler) RegisterHandler(router *mux.Router) {
         h.CreateReceivable,
     ).Methods("POST")
 	router.HandleFunc("/accounts", h.CreateAccount).Methods("POST")
+	router.HandleFunc("/accounts/{id:[0-9]+}", h.UpdateAccount).Methods("PUT")
+}
+
+func (h *Handler) UpdateAccount(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	id, err := strconv.Atoi(mux.Vars(r)["id"])
+	if err != nil {
+		http.Error(w, "Invalid account id", http.StatusBadRequest)
+		return
+	}
+	var req UpdateAccountRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		http.Error(w, "Invalid JSON", http.StatusBadRequest)
+		return
+	}
+
+	if err := h.service.UpdateAccount(ctx, id, req); err != nil {
+		switch {
+		case errors.Is(err, ErrInvalidInput):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		case errors.Is(err, ErrAccountNotFound):
+			http.Error(w, err.Error(), http.StatusNotFound)
+		default:
+			log.Printf("Error updating account %d: %v", id, err)
+			http.Error(w, "Failed to update account", http.StatusInternalServerError)
+		}
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) CreateAccount(w http.ResponseWriter, r *http.Request) {

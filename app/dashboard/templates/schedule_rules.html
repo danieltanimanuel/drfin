@@ -1,0 +1,21 @@
+<div class="card-head">
+  <h2>Activity rules</h2>
+  <button type="button" class="btn" data-sched-rules-close>Close</button>
+</div>
+<p class="muted">An event whose title or location contains the keyword gets that category. Higher priority wins, then the longer keyword.</p>
+<form id="sched-rule-form" class="inline-form">
+  <label>Keyword<input type="text" name="keyword" maxlength="100" required autocomplete="off"></label>
+  <label>Category<select name="category_id">{{range .Categories}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
+  <label>Priority<input type="number" name="priority" value="0" step="1"></label>
+  <button type="submit" class="btn btn-primary">Add</button>
+</form>
+{{if .Rules}}
+<table class="sched-rules">
+  <thead><tr><th>Keyword</th><th>Category</th><th>Priority</th><th></th></tr></thead>
+  <tbody>
+    {{range .Rules}}
+    <tr><td>{{.Keyword}}</td><td>{{.Category}}</td><td>{{.Priority}}</td><td><button type="button" class="btn" data-sched-rule-delete="{{.ID}}">Delete</button></td></tr>
+    {{end}}
+  </tbody>
+</table>
+{{else}}<p class="muted">No rules yet.</p>{{end}}

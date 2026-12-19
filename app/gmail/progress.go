@@ -13,12 +13,13 @@ import (
 type Phase string
 
 const (
-	PhaseQueued     Phase = "queued"
-	PhaseListing    Phase = "listing"
-	PhaseFetching   Phase = "fetching"
-	PhaseProcessing Phase = "processing"
-	PhaseDone       Phase = "done"
-	PhaseFailed     Phase = "failed"
+	PhaseQueued      Phase = "queued"
+	PhaseListing     Phase = "listing"
+	PhaseFetching    Phase = "fetching"
+	PhaseProcessing  Phase = "processing"
+	PhaseDiscovering Phase = "discovering"
+	PhaseDone        Phase = "done"
+	PhaseFailed      Phase = "failed"
 )
 
 // SyncFailure holds what is needed to find the failing email in Gmail.
@@ -42,6 +43,9 @@ type OwnerProgress struct {
 	Failed   int          `json:"failed"`
 	Failure  *SyncFailure `json:"failure,omitempty"`
 	Error    string       `json:"error,omitempty"`
+
+	Unhandled    int    `json:"unhandled"` // transaction-like emails with no parser
+	GmailAddress string `json:"gmail_address,omitempty"`
 }
 
 type LastSyncInfo struct {
@@ -96,8 +100,17 @@ func (t *progressTracker) fetched(id, n int) {
 func (t *progressTracker) checking(id, n int) {
 	t.update(id, func(p *OwnerProgress) { p.Phase = PhaseProcessing; p.Checked = n })
 }
-func (t *progressTracker) skipped(id int)  { t.update(id, func(p *OwnerProgress) { p.Skipped++ }) }
-func (t *progressTracker) imported(id int) { t.update(id, func(p *OwnerProgress) { p.Imported++ }) }
+func (t *progressTracker) skipped(id int)   { t.update(id, func(p *OwnerProgress) { p.Skipped++ }) }
+func (t *progressTracker) imported(id int)  { t.update(id, func(p *OwnerProgress) { p.Imported++ }) }
+func (t *progressTracker) unhandled(id int) { t.update(id, func(p *OwnerProgress) { p.Unhandled++ }) }
+func (t *progressTracker) address(id int, a string) {
+	t.update(id, func(p *OwnerProgress) { p.GmailAddress = a })
+}
+func (t *progressTracker) isRunning(id int) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.running[id]
+}
 func (t *progressTracker) failure(id int, f SyncFailure) {
 	t.update(id, func(p *OwnerProgress) { p.Failed++; p.Failure = &f })
 }

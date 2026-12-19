@@ -30,7 +30,8 @@ const (
 			tt.name,
 			a.name,
 			ad.name,
-			COALESCE((SELECT s.name FROM asset_entries e JOIN assets s ON s.id = e.asset_id WHERE e.transaction_id = t.id), '')
+			COALESCE((SELECT s.name FROM asset_entries e JOIN assets s ON s.id = e.asset_id WHERE e.transaction_id = t.id), ''),
+			t.dest_amount, COALESCE(a.currency, 'IDR'), COALESCE(ad.currency, '')
         FROM 
             transactions t
         LEFT JOIN 
@@ -54,7 +55,8 @@ const (
             c.name, 
 			tt.name,
 			a.name,
-			ad.name
+			ad.name,
+			t.dest_amount, COALESCE(a.currency, 'IDR'), COALESCE(ad.currency, '')
         FROM 
             transactions t
         LEFT JOIN 
@@ -70,18 +72,18 @@ const (
 
     
 
-	queryInsertTransactionManual = `INSERT INTO transactions (parent_id, trade_date, type_id, category_id, account_id, account_dest_id, amount, description, status, source, inserted_at, last_updated_at, confirmed_at) 
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), NOW(), NOW()) RETURNING id`
+	queryInsertTransactionManual = `INSERT INTO transactions (parent_id, trade_date, type_id, category_id, account_id, account_dest_id, amount, description, status, source, inserted_at, last_updated_at, confirmed_at, dest_amount) 
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), NOW(), NOW(), $11::numeric) RETURNING id`
 
-	queryInsertTransactionAuto = `INSERT INTO transactions (parent_id, trade_date, type_id, category_id, account_id, account_dest_id, amount, description, status, source, inserted_at, last_updated_at) 
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), NOW()) RETURNING id`
+	queryInsertTransactionAuto = `INSERT INTO transactions (parent_id, trade_date, type_id, category_id, account_id, account_dest_id, amount, description, status, source, inserted_at, last_updated_at, dest_amount) 
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), NOW(), $11::numeric) RETURNING id`
 
     queryInsertTransactionAdjustment = `INSERT INTO transactions (parent_id, trade_date, type_id, category_id, account_id, account_dest_id, amount, description, status, source, inserted_at, last_updated_at, confirmed_at)
 		VALUES (0, $1, $2, $3, $4, NULL, $5::numeric, $6, 'Confirmed', 'Manual', NOW(), NOW(), NOW()) RETURNING id`
 
 	// Cancel path: lock the row so concurrent cancel/update serialize.
 	queryGetTransactionForUpdate = `
-		SELECT id, type_id, account_id, account_dest_id, amount::text, status
+		SELECT id, type_id, account_id, account_dest_id, amount::text, dest_amount::text, status
 		FROM transactions
 		WHERE id = $1
 		FOR UPDATE`
@@ -115,4 +117,20 @@ const (
 		UPDATE transactions
 		SET type_id = $2, amount = $3::numeric, account_dest_id = NULL, last_updated_at = NOW()
 		WHERE id = $1 AND status <> 'Cancelled'`
+
+	// Order email: describes the oldest Expense that still has the bank's merchant text.
+	queryDescribeExpense = `
+		UPDATE transactions
+		SET description = $5, last_updated_at = NOW()
+		WHERE id = (
+			SELECT t.id FROM transactions t
+			JOIN accounts a ON a.id = t.account_id
+			WHERE a.owner_id = $1 AND t.type_id = 1 AND t.status <> 'Cancelled'
+			  AND UPPER(TRIM(t.description)) = $2
+			  AND t.amount = $3::numeric
+			  AND t.trade_date = $4::date
+			ORDER BY t.id
+			LIMIT 1
+			FOR UPDATE OF t)
+		RETURNING id`
 )

@@ -15,6 +15,8 @@ func (h *Handler) registerGoals(r *mux.Router) {
 	r.HandleFunc("/assets/{id}/goal", h.SetAssetGoal).Methods("PUT")
 	r.HandleFunc("/goals", h.ListGoals).Methods("GET")
 	r.HandleFunc("/goals", h.CreateGoal).Methods("POST")
+	r.HandleFunc("/goals/{id}", h.DeleteGoal).Methods("DELETE")
+	r.HandleFunc("/goals/{id}/links", h.GoalLinks).Methods("GET")
 	r.HandleFunc("/goals/{id}/target", h.SetTarget).Methods("PUT")
 	r.HandleFunc("/goals/{id}/accounts/{accountID}", h.SetAllocation).Methods("PUT")
 	r.HandleFunc("/goals/{id}/accounts/{accountID}", h.DeleteAllocation).Methods("DELETE")
@@ -93,6 +95,37 @@ func (h *Handler) CreateGoal(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := h.service.CreateGoal(ctx, req)
 	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, map[string]int{"id": id})
+}
+
+func (h *Handler) GoalLinks(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	links, err := h.service.ListGoalLinks(ctx, id)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, links)
+}
+
+func (h *Handler) DeleteGoal(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	if err := h.service.DeleteGoal(ctx, id); err != nil {
 		writeError(w, err)
 		return
 	}

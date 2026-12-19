@@ -1,14 +1,17 @@
 <div class="kpi-strip">
   <div class="kpi">
     <span class="kpi-label">Income</span>
-    <span class="kpi-value pos">Rp. {{formatNumber .Income}}</span>
+    <span class="kpi-value pos">+ <span class="cur">Rp.</span> {{formatNumber .Income}}</span>
+    <span class="kpi-hint">This month</span>
   </div>
   <div class="kpi">
     <span class="kpi-label">Expenses</span>
-    <span class="kpi-value neg">Rp. {{formatNumber .Expense}}</span>
+    <span class="kpi-value neg">− <span class="cur">Rp.</span> {{formatNumber .Expense}}</span>
+    <span class="kpi-hint">This month</span>
   </div>
   <div class="kpi" title="Income minus expenses. Transfers and adjustments excluded.">
     <span class="kpi-label">Net</span>
-    <span class="kpi-value">Rp. {{formatNumber .Net}}</span>
+    <span class="kpi-value"><span class="cur">Rp.</span> {{formatNumber .Net}}</span>
+    <span class="kpi-hint">Income minus expenses</span>
   </div>
 </div>

@@ -6,10 +6,38 @@
   </select>
 </label>
 {{end}}
+{{with .Calendar}}
+<dl class="cal-totals">
+  <div><dt>Income</dt><dd class="income">+ {{formatNumber .Income}}</dd></div>
+  <div><dt>Expense</dt><dd class="expense">− {{formatNumber .Expense}}</dd></div>
+  <div><dt>Net</dt><dd class="{{if .NetNegative}}expense{{else}}income{{end}}">{{if .NetNegative}}−{{else}}+{{end}} {{formatNumber .Net}}</dd></div>
+</dl>
+<div class="cal">
+  <div class="cal-week" aria-hidden="true"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+  <div class="cal-grid">
+    {{range .Cells}}
+      {{if not .Day}}
+        <div class="cal-cell is-out"></div>
+      {{else if not .Count}}
+        <div class="cal-cell"><span class="cal-date">{{.Day}}{{if .Today}}<b class="cal-today">Today</b>{{end}}</span></div>
+      {{else}}
+        <button type="button" class="cal-cell{{if .Selected}} is-selected{{end}}" data-day="{{.Key}}" aria-pressed="{{.Selected}}"
+          aria-label="{{.Label}}{{if .Today}}, today{{end}}.{{with .Income}} Income Rp. {{formatNumber .Exact}}.{{end}}{{with .Expense}} Expense Rp. {{formatNumber .Exact}}.{{end}} {{.Count}} transaction{{if ne .Count 1}}s{{end}}.">
+          <span class="cal-date">{{.Day}}{{if .Today}}<b class="cal-today">Today</b>{{end}}</span>
+          {{with .Income}}<span class="cal-amt income"><span class="cal-full">+{{.Full}}</span><span class="cal-short">+{{.Short}}{{if .Unit}}<i> </i>{{.Unit}}{{end}}</span></span>{{end}}
+          {{with .Expense}}<span class="cal-amt expense"><span class="cal-full">−{{.Full}}</span><span class="cal-short">−{{.Short}}{{if .Unit}}<i> </i>{{.Unit}}{{end}}</span></span>{{end}}
+          {{if not (or .Income .Expense)}}<span class="cal-none">{{.Count}}<span class="cal-full"> other</span></span>{{end}}
+        </button>
+      {{end}}
+    {{end}}
+  </div>
+</div>
+<p class="muted day-hint">Click a day to see its transactions.<span class="cal-short"> Amounts are rounded: rb = thousand, jt = million.</span></p>
+{{else}}
 {{if .Chips}}
 <div class="day-pager">
-  <button type="button" class="pager-btn" data-day="{{.NewerDay}}"{{if not .NewerDay}} disabled{{end}} title="Newer day">‹</button>
-  <button type="button" class="pager-btn" data-day="{{.OlderDay}}"{{if not .OlderDay}} disabled{{end}} title="Older day">›</button>
+  <button type="button" class="pager-btn" data-day="{{.NewerDay}}"{{if not .NewerDay}} disabled{{end}} title="Newer day" aria-label="Newer day">‹</button>
+  <button type="button" class="pager-btn" data-day="{{.OlderDay}}"{{if not .OlderDay}} disabled{{end}} title="Older day" aria-label="Older day">›</button>
   <div class="day-chips">
     {{range .Chips}}
       <button type="button" class="day-chip{{if .Selected}} is-selected{{end}}" data-day="{{.Key}}" aria-pressed="{{.Selected}}">{{.Label}}<em>{{.Count}}</em></button>
@@ -20,68 +48,60 @@
 </div>
 <p class="muted day-hint">Click a day to view it. Ctrl/Shift-click adds or removes days.</p>
 {{end}}
+{{end}}
 <div class="transaction-list">
   {{range .Selected}}
     <div class="day-section">
       <div class="day-header">
         <span class="day-date">{{formatDate .Date }}</span>
         <div class="day-totals">
-          <span class="day-income">
-            Income: Rp. {{formatNumber .IncomeTotal}}
-          </span>
-          <span class="day-expense">
-            Expense: Rp. {{formatNumber .ExpenseTotal}}
-          </span>
+          <span class="day-income">+ Rp. {{formatNumber .IncomeTotal}}</span>
+          <span class="day-expense">− Rp. {{formatNumber .ExpenseTotal}}</span>
         </div>
       </div>
 
       <table class="transaction-table">
         <thead>
           <tr>
-            <th>Type</th>
-            <th>Description</th>
-            <th class="amount-col">Amount</th>
-            <th>Actions</th>
+            <th scope="col">Transaction</th>
+            <th scope="col" class="amount-col">Amount</th>
+            <th scope="col"><span class="sr-only">Actions</span></th>
           </tr>
         </thead>
         <tbody>
           {{range .Transactions}}
             <tr id="txn-{{.ID}}"{{if eq .Status "Cancelled"}} class="txn-cancelled"{{end}}>
               <td class="text-left">
-                <span class="type-badge
-                  {{if eq .Type.Name "Expense"}}type-expense
-                  {{else if eq .Type.Name "Income"}}type-income
-                  {{else if eq .Type.Name "Transfer"}}type-transfer
-                  {{else if eq .Type.Name "Lend"}}type-lend
-                  {{else if eq .Type.Name "Borrow"}}type-borrow
-                  {{else}}type-adjustment
-                  {{end}}">
-                  {{.Type.Name}}
-                </span>
-                {{if eq .Status "Cancelled"}}<span class="status-badge status-cancelled">Cancelled</span>{{end}}
-                {{if and (ne .Type.Name "Transfer") (ne .Type.Name "Adjustment")}}
-                  <div class="cell-sub">
-                    <span class="category-badge {{if eq .Category.Name "Unknown"}}category-unknown{{else}}category-known{{end}}">{{.Category.Name}}</span>
-                  </div>
-                {{end}}
-              </td>
-
-              <td class="text-left">
                 <div class="cell-main" title="{{.Description}}">{{.Description}}</div>
+                <div class="cell-meta">
+                  <span class="type-badge
+                    {{if eq .Type.Name "Expense"}}type-expense
+                    {{else if eq .Type.Name "Income"}}type-income
+                    {{else if eq .Type.Name "Transfer"}}type-transfer
+                    {{else if eq .Type.Name "Lend"}}type-lend
+                    {{else if eq .Type.Name "Borrow"}}type-borrow
+                    {{else}}type-adjustment
+                    {{end}}">{{.Type.Name}}</span>
+                  {{if eq .Status "Cancelled"}}<span class="status-badge status-cancelled">Cancelled</span>{{end}}
+                  {{if and (ne .Type.Name "Transfer") (ne .Type.Name "Adjustment")}}
+                    <span class="category-badge {{if eq .Category.Name "Unknown"}}category-unknown{{else}}category-known{{end}}">{{.Category.Name}}</span>
+                  {{end}}
+                </div>
                 <div class="cell-sub">{{if .OwnerName}}{{.OwnerName}} · {{end}}{{.Account.Name}}{{if .AccountDest}} → {{.AccountDest.Name}}{{end}}{{if .AssetName}} · Asset: {{.AssetName}}{{end}}</div>
               </td>
 
-              <td class="text-right {{if eq .Type.Name "Expense"}}expense{{else if eq .Type.Name "Transfer"}}transfer{{else}}income{{end}}">
-                Rp. {{formatNumber .Amount}}
+              <td class="text-right amount-col {{if eq .Type.Name "Expense"}}expense{{else if eq .Type.Name "Income"}}income{{else}}transfer{{end}}">
+                {{if eq .Type.Name "Income"}}+ {{else if eq .Type.Name "Expense"}}− {{end}}{{if ne .Currency "IDR"}}{{.Currency}} {{end}}{{formatNumber .Amount}}
+                {{if .DestAmount}}<div class="cell-sub">→ {{.DestCurrency}} {{formatNumber .DestAmount}}</div>{{end}}
               </td>
 
               <td class="txn-actions">
                 {{if ne .Status "Cancelled"}}
-                  <button type="button" class="edit-btn" data-id="{{.ID}}">Edit</button>
-                  {{if eq .Type.Name "Expense"}}
+                  <button type="button" class="edit-btn btn btn-sm btn-ghost" data-id="{{.ID}}">Edit</button>
+                  {{if and (eq .Type.Name "Expense") (eq .Currency "IDR")}}
                     <button
                       type="button"
-                      class="split-btn"
+                      class="split-btn btn btn-sm btn-ghost"
                       data-id="{{.ID}}"
                       data-amount="{{.AmountPlain}}"
                       title="Keep part as Expense, move the rest to an Adjustment">
@@ -90,10 +110,11 @@
                   {{end}}
                   <button
                     type="button"
-                    class="delete-btn cancel-transaction-btn"
+                    class="delete-btn cancel-transaction-btn btn btn-sm btn-ghost"
                     data-id="{{ .ID }}"
-                    title="Cancel transaction">
-                    🗑
+                    title="Cancel transaction"
+                    aria-label="Cancel transaction">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
                   </button>
                 {{end}}
               </td>
@@ -104,6 +125,6 @@
 
     </div>
   {{else}}
-    <p class="muted">No transactions in this month{{if .Category}} for this category{{end}}.</p>
+    <div class="empty-state">No transactions in this month{{if .Category}} for this category{{end}}.</div>
   {{end}}
 </div>

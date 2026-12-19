@@ -36,6 +36,7 @@ func (h *Handler) RegisterHandler(r *mux.Router) {
 	r.HandleFunc("/transactions/{id}/to-asset", h.MoveToAsset).Methods("POST")
 	r.HandleFunc("/asset-entries/{id}/undo", h.UndoAssetEntry).Methods("POST")
 	r.HandleFunc("/transactions/{id}/sell-asset", h.SellAsset).Methods("POST")
+	r.HandleFunc("/transactions/{id}/coupon", h.LinkCoupon).Methods("POST")
 }
 
 func (h *Handler) GetAllTransactions(w http.ResponseWriter, r *http.Request) {

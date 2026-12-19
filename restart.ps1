@@ -17,6 +17,8 @@ if ($listener) {
     Start-Sleep -Seconds 1
 }
 
+# lib/pq reads PGOPTIONS; an inherited read-only setting would block every write.
+Remove-Item Env:PGOPTIONS -ErrorAction SilentlyContinue
 $window = Start-Process cmd.exe -ArgumentList '/k', 'title drfin-server && go run .' -WorkingDirectory $PSScriptRoot -PassThru
 
 for ($i = 0; $i -lt 90; $i++) {

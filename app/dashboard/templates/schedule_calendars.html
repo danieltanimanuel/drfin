@@ -1,0 +1,33 @@
+<div class="sched-modal">
+  <div class="card-head">
+    <h2>Calendars</h2>
+    <button type="button" class="btn" data-sched-rules-close>Close</button>
+  </div>
+  <p class="muted">Mine counts as that person's time. Shared is imported once, gets its own lane and only blocks free time. If everything is Off, the primary calendar is used.</p>
+  {{range .}}
+  {{$owner := .}}
+  <form class="sched-cal-form" data-owner="{{.OwnerID}}">
+    <h3>{{.Name}}</h3>
+    {{if .Error}}<div class="alert alert-error" role="alert"><span>Could not load calendars: {{.Error}}</span></div>{{end}}
+    {{if .Calendars}}
+    <ul class="sched-cal-list">
+      {{range $i, $c := .Calendars}}
+      <li>
+        <label for="sched-cal-{{$owner.OwnerID}}-{{$i}}">{{$c.Name}}{{if $c.Primary}} <span class="muted">(primary)</span>{{end}}{{if $c.Missing}} <span class="muted">(not found in Google)</span>{{end}}</label>
+        <select id="sched-cal-{{$owner.OwnerID}}-{{$i}}" data-calendar-id="{{$c.ID}}" data-calendar-name="{{$c.Name}}">
+          <option value=""{{if eq $c.Role ""}} selected{{end}}>Off</option>
+          <option value="personal"{{if eq $c.Role "personal"}} selected{{end}}>Mine</option>
+          {{if not $c.Primary}}<option value="household"{{if eq $c.Role "household"}} selected{{end}}>Shared</option>{{end}}
+        </select>
+      </li>
+      {{end}}
+    </ul>
+    <div class="sched-form-foot">
+      <span class="muted" role="status"></span>
+      <button type="submit" class="btn btn-primary"{{if .Error}} disabled{{end}}>Save</button>
+    </div>
+    {{end}}
+  </form>
+  {{else}}<p class="muted">No owners.</p>
+  {{end}}
+</div>

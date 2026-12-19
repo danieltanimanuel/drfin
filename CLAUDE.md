@@ -7,8 +7,9 @@ drfin is a personal finance tracker built with Go. It tracks accounts and transa
 
 ## Commands
 - After changing Go code or templates, do not run `go build`. Restart the app with `.\restart.ps1` (PowerShell): it replaces the previous `drfin-server` cmd window with a new one running `go run .`, and reports whether port 8080 came up.
-- Run: `go run .` (serves `localhost:8080`; PostgreSQL DSN is hard-coded in `app/db/db.go`; schema from `resources/SQL/` in order `initial_table.sql`, `initial_table_config.sql`, `populate_table.sql`; then `category_rule_runs.sql` for the rule run history and `assets.sql`, `assets_phase2.sql`, `assets_phase3.sql` for assets).
+- Run: `go run .` (serves `localhost:8080`; PostgreSQL DSN is hard-coded in `app/db/db.go`; schema from `resources/SQL/` in order `initial_table.sql`, `initial_table_config.sql`, `populate_table.sql`; then `category_rule_runs.sql` for the rule run history and `assets.sql`, `assets_phase2.sql`, `assets_phase3.sql`, `assets_phase4.sql`, `assets_phase5.sql`, `assets_phase6.sql` for assets; `gmail_sync_log.sql` for the sync history; `schedule.sql`, `schedule_calendars.sql` for the calendar schedule; `pocket_valas.sql` for account currencies; `assets_phase7.sql` for exchange rates; `assets_phase8.sql` for bond coupon dates).
 - Authorize an owner's Gmail: `go run . -authorize-owner <id>` (writes `tokens/<id>.json`). Sync: `POST /scan-email[?owner=<id>]`.
+- Authorize an owner's Google Calendar (read-only): `go run . -authorize-calendar <id>` (writes `tokens/<id>-calendar.json`). Sync: `POST /schedule/sync[?owner=<id>]`.
 - Single package / single test: `go test ./app/gmail/ -v`, `go test ./app/accounts/ -run TestNormalizeAmount -v`.
 - Full checks: `gofmt -w <changed-go-files>`, `go test ./...`, `go vet ./...`. No DB test setup exists; SQL paths are untested.
 
@@ -29,6 +30,12 @@ drfin is a personal finance tracker built with Go. It tracks accounts and transa
 - Never expose, print, or commit secrets, OAuth tokens, real email contents, or personal financial data. Treat `token.json` and `resources/drfin-secret.json` as sensitive. Do not read their contents.
 - Explain compatibility and data-loss risks before changing database schemas or SQL migrations.
 
+## Database access
+- Query with `psql -w`. Connection (localhost:5432, user and database `postgres`, schema `public`) is set by `PG*` variables in `.claude/settings.local.json`; the password comes from the user's `pgpass.conf`. Never put a password in a command or a repo file.
+- Sessions are read-only by default. Before any DDL or DML (including running a file from `resources/SQL/`), show the exact SQL and the rows it affects, and wait for the user's confirmation. Each confirmation covers only that statement.
+- After confirmation, run it with `PGOPTIONS="-c search_path=public"` and `-v ON_ERROR_STOP=1 -1`.
+- Query only what the task needs; these are real financial records.
+
 ## Financial Logic
 - Trace the complete transaction and balance flow before making changes.
 - Verify Expense, Income, and Transfer behavior separately.
@@ -45,6 +52,9 @@ drfin is a personal finance tracker built with Go. It tracks accounts and transa
 - Run focused tests first, followed by `go test ./...` and `go vet ./...` when feasible.
 - Report executed commands, results, and unverified behavior.
 
+## UI
+For any UI work, strictly follow DESIGN.md.
+
 ## Project References
 Read these only when relevant to the task:
 
@@ -56,8 +66,12 @@ Read these only when relevant to the task:
 - `docs/DASHBOARD.md` — dashboard fragments, routes, and calculation rules.
 - `docs/ASSETS.md` — assets and moving an Expense to an asset.
 - `docs/DEVELOPMENT.md` — setup, commands, and safety notes.
+- `docs/HOSTING.md` — running on the home PC with Tailscale: scripts, scheduled tasks, backups.
 - `docs/GMAIL_SETUP.md` — Gmail OAuth credential setup (only for auth/credential problems).
 - `docs/MULTI_OWNER.md` — owner model, owner-scoped tables, per-owner Gmail sync and tokens, dashboard owner selection. Read when touching accounts, transactions, Gmail sync, or dashboard queries.
+- `docs/GMAIL_SYNC_LOG.md` — sync history and unhandled transaction-like emails.
+- `docs/GMAIL_RESYNC.md` — importing one old or missed email again by hand.
+- `docs/SCHEDULE.md` — Google Calendar schedule: setup, sync, overlap and free-time rules.
 - `docs/todo/` — one file per unimplemented feature design. Read only the file for the task at hand.
 
 ## Token Efficiency

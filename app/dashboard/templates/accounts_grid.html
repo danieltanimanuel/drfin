@@ -10,7 +10,7 @@
   {{range $i, $b := .}}
     <div class="bal-block{{if eq $i 0}} bal-primary{{end}}" title="{{$b.Hint}}">
       <span class="bal-label">{{$b.Title}}</span>
-      <span class="bal-value">Rp. {{formatNumber $b.Total}}</span>
+      <span class="bal-value"><span class="cur">{{$b.Currency}}</span> {{formatNumber $b.Total}}</span>
     </div>
   {{end}}
 </div>
@@ -24,21 +24,21 @@
   <ul class="acct-list">
     {{range .Cards}}
       <li class="acct-row group-{{.Class}}">
-        <div class="acct-row-main">
-          <span class="acct-name">{{.Name}}</span>
-          <span class="acct-balance">Rp. {{formatNumber .Balance}}</span>
-          {{if .ShowCredit}}
-            <span class="acct-credit">
-              <span>Limit Rp. {{formatNumber .CreditLimit}}</span>
-              <span>Avail. Rp. {{formatNumber .AvailableCredit}}</span>
-            </span>
-          {{end}}
-        </div>
-        <button type="button" class="adjust-balance-btn" data-id="{{.ID}}" data-name="{{.Name}}" title="Adjust balance" aria-label="Adjust balance of {{.Name}}">✎</button>
+        <span class="acct-name">{{.Name}}</span>
+        <span class="acct-balance">{{with .Currency}}{{.}} {{end}}{{formatNumber .Balance}}</span>
+        <button type="button" class="adjust-balance-btn" data-id="{{.ID}}" data-name="{{.Name}}" title="Adjust balance" aria-label="Adjust balance of {{.Name}}">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        </button>
+        {{if .ShowCredit}}
+          <span class="acct-credit">
+            <span>Limit {{formatNumber .CreditLimit}}</span>
+            <span>Available {{formatNumber .AvailableCredit}}</span>
+          </span>
+        {{end}}
       </li>
     {{end}}
   </ul>
 </section>
 {{else}}
-  <p class="muted">No accounts found</p>
+  <div class="empty-state">No accounts yet.</div>
 {{end}}

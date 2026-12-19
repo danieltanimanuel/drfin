@@ -70,6 +70,8 @@ func (h *Handler) RegisterHandler(router *mux.Router) {
 	router.HandleFunc("/dashboard/transactions", h.TransactionsGrid)
 	router.HandleFunc("/dashboard/uncategorized", h.UncategorizedList).Methods("GET")
 	router.HandleFunc("/dashboard/category-config", h.CategoryConfig).Methods("GET")
+	router.HandleFunc("/dashboard/account-config", h.AccountConfig).Methods("GET")
+	router.HandleFunc("/dashboard/account-config/form", h.AccountConfigForm).Methods("GET")
 	router.HandleFunc("/dashboard/category-rules", h.CategoryRules).Methods("GET")
 	router.HandleFunc("/dashboard/category-rules/preview", h.CategoryRulesPreview).Methods("GET")
 	router.HandleFunc("/dashboard/category-rules/runs", h.CategoryRulesHistory).Methods("GET")
@@ -107,7 +109,7 @@ func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	view := ShellView{Owners: list, IsAll: ownerID == nil, SelectedName: "All", SelectedMonth: month.Format("2006-01"), IsAssets: r.URL.Query().Get("view") == "assets"}
+	view := ShellView{Owners: list, IsAll: ownerID == nil, SelectedName: "All", SelectedMonth: month.Format("2006-01"), IsAssets: r.URL.Query().Get("view") == "assets", IsSchedule: r.URL.Query().Get("view") == "schedule"}
 	if ownerID != nil {
 		view.SelectedOwnerID = *ownerID
 		found := false
@@ -168,7 +170,7 @@ func (h *Handler) AccountsGrid(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	accountsInq, err := h.accountService.GetAllAccounts(scope)
+	accountsInq, err := h.accountService.GetOpenAccounts(scope)
 	if err != nil {
 		http.Error(w, "failed to load accounts", http.StatusInternalServerError)
 		return
@@ -222,7 +224,7 @@ func (h *Handler) TransactionsGrid(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	view := buildTransactionsView(month, allDays, r.URL.Query().Get("days"), r.URL.Query().Get("category"))
+	view := buildTransactionsView(month, allDays, r.URL.Query().Get("days"), r.URL.Query().Get("category"), r.URL.Query().Get("view") != "list")
 	err = h.renderer.Render(w, "dashboard/templates/", "transactions_grid.html", view)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -347,7 +349,12 @@ func (h *Handler) EditTransactionForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	accounts, err := h.accountService.GetAllAccounts(&ownerID)
+	// Keep the closed accounts this transaction already uses, so saving does not move it to another account.
+	keepIDs := []int{txn.Account.ID}
+	if txn.AccountDest != nil {
+		keepIDs = append(keepIDs, txn.AccountDest.ID)
+	}
+	accounts, err := h.accountService.GetOpenAccounts(&ownerID, keepIDs...)
 	if err != nil {
 		http.Error(w, "Failed to load accounts", http.StatusInternalServerError)
 		return
@@ -553,7 +560,7 @@ func (h *Handler) CreateTransactionForm(
 		http.Error(w, "owner required", http.StatusBadRequest)
 		return
 	}
-	accounts, err := h.accountService.GetAllAccounts(ownerID)
+	accounts, err := h.accountService.GetOpenAccounts(ownerID)
 
 	data := CreateTransactionView{
 		Categories: categories,

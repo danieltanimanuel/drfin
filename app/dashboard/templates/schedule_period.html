@@ -1,0 +1,85 @@
+<div class="card-head sched-period-head">
+  <div class="sched-tabs">
+    <button type="button" class="btn{{if .IsWeek}} btn-primary{{end}}" data-sched-period="week" data-sched-date="{{.Date}}">Week</button>
+    <button type="button" class="btn{{if not .IsWeek}} btn-primary{{end}}" data-sched-period="month" data-sched-date="{{.Date}}">Month</button>
+  </div>
+  <div class="sched-nav">
+    <button type="button" class="btn" data-sched-period="{{.Period}}" data-sched-date="{{.PrevDate}}" aria-label="Previous">‹</button>
+    <strong>{{.Label}}</strong>
+    <button type="button" class="btn" data-sched-period="{{.Period}}" data-sched-date="{{.NextDate}}" aria-label="Next">›</button>
+  </div>
+</div>
+
+<div class="sched-summaries">
+  {{range .Summaries}}
+  <section class="sched-summary">
+    <h3>{{.Name}}</h3>
+    <div class="kpi-strip">
+      <div class="kpi"><span class="kpi-label">Busy</span><span class="kpi-value">{{printf "%.1f" .BusyHours}} h <small class="{{if gt .DeltaHours 0.0}}neg{{else}}pos{{end}}">{{printf "%+.1f" .DeltaHours}}</small></span></div>
+      <div class="kpi"><span class="kpi-label">Events</span><span class="kpi-value">{{.Events}}{{if .AllDay}} + {{.AllDay}} all-day{{end}}</span></div>
+      <div class="kpi"><span class="kpi-label">Together</span><span class="kpi-value">{{printf "%.1f" .TogetherHours}} h</span></div>
+      <div class="kpi"><span class="kpi-label">Both busy</span><span class="kpi-value">{{printf "%.1f" .BothBusyHours}} h</span></div>
+      <div class="kpi"><span class="kpi-label">Double-booked</span><span class="kpi-value">{{.DoubleBooked}}</span></div>
+      {{if .BusiestDay}}<div class="kpi"><span class="kpi-label">Busiest day</span><span class="kpi-value">{{.BusiestDay}} ({{printf "%.1f" .BusiestHours}} h)</span></div>{{end}}
+    </div>
+    {{if .Categories}}
+    <ul class="sched-cats">
+      {{range .Categories}}
+      <li>
+        <div class="card-head"><span>{{.Name}}</span><span>{{printf "%.1f" .Hours}} h</span></div>
+        <div class="bar-track"><div class="bar-fill bar-asset" style="width: {{printf "%.0f" .Pct}}%"></div></div>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}<p class="muted">No timed events.</p>{{end}}
+  </section>
+  {{end}}
+  {{if .HasHousehold}}
+  <section class="sched-summary">
+    <h3>Shared calendars</h3>
+    <div class="kpi-strip">
+      <div class="kpi"><span class="kpi-label">Events</span><span class="kpi-value">{{.HouseholdEvents}}</span></div>
+      <div class="kpi"><span class="kpi-label">Hours</span><span class="kpi-value">{{printf "%.1f" .HouseholdHours}} h</span></div>
+    </div>
+    {{if .HouseholdCats}}
+    <ul class="sched-cats">
+      {{range .HouseholdCats}}
+      <li>
+        <div class="card-head"><span>{{.Name}}</span><span>{{printf "%.1f" .Hours}} h</span></div>
+        <div class="bar-track"><div class="bar-fill bar-asset" style="width: {{printf "%.0f" .Pct}}%"></div></div>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}<p class="muted">No timed events.</p>{{end}}
+  </section>
+  {{end}}
+</div>
+
+<div class="sched-lists">
+  <section>
+    <h3>Double-booked</h3>
+    {{if .DoubleBook}}
+    <ul class="sched-pairs">{{range .DoubleBook}}<li><span class="sched-time">{{.Day}} {{.Time}}</span> {{.AOwner}}: <strong>{{.A}}</strong> ↔ <strong>{{.B}}</strong> <span class="muted">({{.Minutes}} min)</span></li>{{end}}</ul>
+    {{else}}<p class="muted">None.</p>{{end}}
+  </section>
+  <section>
+    <h3>Both busy at the same time</h3>
+    {{if .BothBusy}}
+    <ul class="sched-pairs">{{range .BothBusy}}<li><span class="sched-time">{{.Day}} {{.Time}}</span> {{.AOwner}}: <strong>{{.A}}</strong> · {{.BOwner}}: <strong>{{.B}}</strong> <span class="muted">({{.Minutes}} min)</span></li>{{end}}</ul>
+    {{else}}<p class="muted">None.</p>{{end}}
+  </section>
+  <section>
+    <h3>Together</h3>
+    {{if .Together}}
+    <ul class="sched-pairs">{{range .Together}}<li><span class="sched-time">{{.Day}} {{.Time}}</span> <strong>{{.Summary}}</strong></li>{{end}}</ul>
+    {{else}}<p class="muted">No shared events.</p>{{end}}
+  </section>
+  {{if .IsWeek}}
+  <section>
+    <h3>Free together <span class="muted">(weekday 18–22, weekend 8–22, ≥ 1 h)</span></h3>
+    {{if .Free}}
+    <ul class="sched-pairs">{{range .Free}}<li><span class="sched-time">{{.Day}}</span> {{range $i, $s := .Slots}}{{if $i}}, {{end}}{{$s}}{{end}}</li>{{end}}</ul>
+    {{else}}<p class="muted">No shared free time left this week.</p>{{end}}
+  </section>
+  {{end}}
+</div>

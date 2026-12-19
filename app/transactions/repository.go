@@ -17,6 +17,18 @@ func NewRepository(db *sql.DB) *Repository {
 	return &Repository{db: db}
 }
 
+// parseDestAmount reads a nullable dest_amount at the same 256-bit precision as balances.
+func parseDestAmount(s sql.NullString) (*big.Float, error) {
+	if !s.Valid {
+		return nil, nil
+	}
+	amount, ok := new(big.Float).SetPrec(256).SetString(s.String)
+	if !ok {
+		return nil, fmt.Errorf("invalid numeric value for dest_amount: %s", s.String)
+	}
+	return amount, nil
+}
+
 //
 // READ
 //
@@ -38,6 +50,7 @@ func (r *Repository) GetAllTransactions(ctx context.Context, ownerID *int) ([]Tr
 		var amount []byte
 		var accountDestID sql.NullInt64
 		var accountDestName sql.NullString
+		var destAmount sql.NullString
 
 		if err := rows.Scan(
 			&transaction.ID,
@@ -59,6 +72,9 @@ func (r *Repository) GetAllTransactions(ctx context.Context, ownerID *int) ([]Tr
 			&transaction.Account.Name,
 			&accountDestName,
 			&transaction.AssetName,
+			&destAmount,
+			&transaction.Currency,
+			&transaction.DestCurrency,
 		); err != nil {
 			log.Printf("Error scanning row: %v", err)
 			return nil, fmt.Errorf("could not scan row: %w", err)
@@ -82,6 +98,10 @@ func (r *Repository) GetAllTransactions(ctx context.Context, ownerID *int) ([]Tr
 			return nil, fmt.Errorf("could not parse amount: %w", err)
 		}
 
+		if transaction.DestAmount, err = parseDestAmount(destAmount); err != nil {
+			return nil, err
+		}
+
 		transactions = append(transactions, transaction)
 	}
 
@@ -100,12 +120,13 @@ func (r *Repository) GetTransactionByID(
 
 	var t Transaction
 	var amount []byte
+	var destAmount sql.NullString
 
 	err := r.db.QueryRowContext(ctx, `
 		SELECT
 			id, parent_id, trade_date, type_id, category_id,
 			account_id, account_dest_id, amount, description,
-			status, source, inserted_at, last_updated_at, confirmed_at
+			status, source, inserted_at, last_updated_at, confirmed_at, dest_amount
 		FROM transactions
 		WHERE id = $1
 	`, id).Scan(
@@ -123,6 +144,7 @@ func (r *Repository) GetTransactionByID(
 		&t.InsertedAt,
 		&t.LastUpdatedAt,
 		&t.ConfirmedAt,
+		&destAmount,
 	)
 
 	if err != nil {
@@ -140,6 +162,10 @@ func (r *Repository) GetTransactionByID(
 		return nil, fmt.Errorf("could not parse amount: %w", err)
 	}
 
+	if t.DestAmount, err = parseDestAmount(destAmount); err != nil {
+		return nil, err
+	}
+
 	return &t, nil
 }
 
@@ -152,6 +178,7 @@ func (r *Repository) GetTransactionByIDDTO(
 	var amount []byte
 	var accountDestID sql.NullInt64
 	var accountDestName sql.NullString
+	var destAmount sql.NullString
 
 	err := r.db.QueryRowContext(ctx, queryGetTransactionByID, id).Scan(
 		&transaction.ID,
@@ -172,6 +199,9 @@ func (r *Repository) GetTransactionByIDDTO(
 		&transaction.Type.Name,
 		&transaction.Account.Name,
 		&accountDestName,
+		&destAmount,
+		&transaction.Currency,
+		&transaction.DestCurrency,
 	)
 
 	if accountDestID.Valid {
@@ -199,6 +229,10 @@ func (r *Repository) GetTransactionByIDDTO(
 		return nil, fmt.Errorf("could not parse amount: %w", err)
 	}
 
+	if transaction.DestAmount, err = parseDestAmount(destAmount); err != nil {
+		return nil, err
+	}
+
 	return &transaction, nil
 }
 
@@ -212,6 +246,20 @@ func (r *Repository) FindReversalTarget(ctx context.Context, accountID int, amou
 	}
 	if err != nil {
 		return 0, fmt.Errorf("could not search reversed transaction: %w", err)
+	}
+	return id, nil
+}
+
+// DescribeExpense replaces the description of the matching Expense and returns its id,
+// or 0 when there is none. Amount, status and balances are not touched.
+func (r *Repository) DescribeExpense(ctx context.Context, ownerID int, merchant, amount, date, description string) (int, error) {
+	var id int
+	err := r.db.QueryRowContext(ctx, queryDescribeExpense, ownerID, merchant, amount, date, description).Scan(&id)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("could not describe transaction: %w", err)
 	}
 	return id, nil
 }
@@ -235,6 +283,11 @@ func (r *Repository) CreateTransaction(
 
 	// Convert big.Float → string (DB-safe)
 	amount := t.Amount.Text('f', 2)
+	var destAmount *string
+	if t.DestAmount != nil {
+		s := t.DestAmount.Text('f', 2)
+		destAmount = &s
+	}
 
 	err := tx.QueryRow(
 		query,
@@ -248,6 +301,7 @@ func (r *Repository) CreateTransaction(
 		t.Description,
 		t.Status,
 		t.Source,
+		destAmount,
 	).Scan(&transactionID)
 
 	if err != nil {
@@ -350,11 +404,14 @@ func (r *Repository) UpdateTransactionTx(
 			last_updated_at = NOW()
 		WHERE id = $10
 		  AND status <> 'Cancelled'
-		RETURNING *;
+		RETURNING id, parent_id, trade_date, type_id, category_id,
+			account_id, account_dest_id, amount, description,
+			status, source, inserted_at, last_updated_at, confirmed_at, dest_amount;
 	`
 
 	var t Transaction
 	var amountStr string
+	var destAmount sql.NullString
 
 	var amountArg *string 
 	if dto.Amount != nil { 
@@ -390,6 +447,7 @@ func (r *Repository) UpdateTransactionTx(
 		&t.InsertedAt,
 		&t.LastUpdatedAt,
 		&t.ConfirmedAt,
+		&destAmount,
 	)
 
 	if err != nil {
@@ -407,6 +465,9 @@ func (r *Repository) UpdateTransactionTx(
 	}
 
 	t.Amount = amount
+	if t.DestAmount, err = parseDestAmount(destAmount); err != nil {
+		return Transaction{}, err
+	}
 
 	return t, nil
 }
@@ -425,6 +486,7 @@ func (r *Repository) GetTransactionForUpdateTx(
 
 	var t Transaction
 	var amountStr string
+	var destAmount sql.NullString
 
 	err := tx.QueryRowContext(ctx, queryGetTransactionForUpdate, id).Scan(
 		&t.ID,
@@ -432,6 +494,7 @@ func (r *Repository) GetTransactionForUpdateTx(
 		&t.AccountID,
 		&t.AccountDestID,
 		&amountStr,
+		&destAmount,
 		&t.Status,
 	)
 	if err != nil {
@@ -448,6 +511,9 @@ func (r *Repository) GetTransactionForUpdateTx(
 		return nil, fmt.Errorf("invalid numeric value for amount: %s", amountStr)
 	}
 	t.Amount = amount
+	if t.DestAmount, err = parseDestAmount(destAmount); err != nil {
+		return nil, err
+	}
 
 	return &t, nil
 }
@@ -572,6 +638,7 @@ func (r *Repository) GetCategoryAggregatesByType(
 		WHERE t.trade_date BETWEEN $1 AND $2
 		  AND tt.name = $3
 		  AND t.status <> 'Cancelled'
+		  AND a.currency = 'IDR'
 		  AND ($4::int IS NULL OR a.owner_id = $4)
 		GROUP BY c.name
 		ORDER BY total_amount DESC;

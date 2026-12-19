@@ -65,7 +65,7 @@ func (r *Repository) GetCategoryByName(name string) (*Category, error) {
 		Scan(&c.ID, &c.Name)
 	if err != nil {
 		if err == sql.ErrNoRows {
-			return nil, fmt.Errorf("category with name %d not found", name)
+			return nil, fmt.Errorf("category with name %q not found", name)
 		}
 		log.Printf("Error fetching category by name: %v", err)
 		return nil, fmt.Errorf("could not retrieve category: %v", err)

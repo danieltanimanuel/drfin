@@ -7,7 +7,7 @@
 | Section | Element ID | Route | Template | Data source |
 |---|---|---|---|---|
 | Financial Overview | `overview-grid` | `/dashboard/overview` | `overview_grid.html` | Month Income/Expense aggregates + `GetAllAccounts` |
-| My Accounts | `accounts-grid` | `/dashboard/accounts` | `accounts_grid.html` | `GetAllAccounts`, grouped by account group |
+| My Accounts | `accounts-grid` | `/dashboard/accounts` | `accounts_grid.html` | `GetOpenAccounts`, grouped by account group |
 | Income vs Expenses (6 months) | `cashflow-grid` | `/dashboard/cashflow` | `cashflow_grid.html` | Income/Expense aggregates, one pair of queries per month |
 | Expense Breakdown | `categories-grid` | `/dashboard/categories?from=&to=` | `categories_grid.html` | `GetExpenseCategoryAggregates` |
 | Recent Transactions | `recent-grid` | `/dashboard/recent` | `recent_grid.html` | `GetAllTransactions`, flattened (latest 8, cancelled excluded) |
@@ -23,7 +23,7 @@
 - Every fragment route above accepts `?owner=<id>`. The transaction edit form takes its owner from the transaction being edited, not from the URL.
 - Account groups are shared across owners. Overview blocks, month totals and breakdowns are per owner.
 
-Handlers are in `app/dashboard/handlers.go` (existing) and `app/dashboard/overview_handlers.go` (new fragments). Owner parsing and the shell view are in `app/dashboard/owner.go`. View models and pure builders are in `app/dashboard/overview_view.go`. Styles: `app/static/dashboard.css` (loaded after `style.css` and `transaction-grid.css`).
+Handlers are in `app/dashboard/handlers.go` (existing) and `app/dashboard/overview_handlers.go` (new fragments). Owner parsing and the shell view are in `app/dashboard/owner.go`. View models and pure builders are in `app/dashboard/overview_view.go`. Styles load in this order: `tokens.css` (design tokens, light and dark), `style.css`, `transaction-grid.css`, `base.css` (shared components), `dashboard.css`. Rules: `DESIGN.md`.
 
 ## Calculation rules
 
@@ -54,13 +54,32 @@ Blocks are never added together. Available credit on a Credit account = `credit_
 - A destination account is shown only for Transfers (other types may store one that balance logic ignores).
 - Category is hidden for Transfers and Adjustments.
 
+## Transactions calendar
+
+The Transactions card opens as a calendar; the List | Calendar switch sends `view=list` or `view=calendar` (default) to `/dashboard/transactions`. The choice is not stored, so a page reload returns to the calendar.
+
+- Weeks start on Monday. Each day shows its Income and Expense totals (non-cancelled only). A day with only other types or cancelled rows shows its transaction count.
+- Cell amounts are rounded for display (`rb` thousand, `jt` million; whole rupiah when the column is at least 640px wide). Month totals and the day detail are exact.
+- One day's transactions are shown below, by default the latest day. With a category filter, days and totals come from the matches.
+- Built by `useCalendar` in `app/dashboard/transactions_view.go`. Untested.
+
 ## Category filter
 
-The Transactions list has a category dropdown (`/dashboard/transactions?category=<name>`). It filters the selected month only, shows all matching days by default, recomputes the day totals from the matches and hides Transfers and Adjustments. Other sections are not filtered. Untested.
+The Transactions list has a category dropdown (`/dashboard/transactions?category=<name>`). It filters the selected month only, shows all matching days by default (list view), recomputes the day totals from the matches and hides Transfers and Adjustments. Other sections are not filtered. Untested.
 
 ## Categories popup
 
 Sidebar → Config → Categories (`GET /dashboard/category-config`; add/rename go to `POST /categories`, `PUT /categories/{id}`). `Unknown` cannot be renamed; the popup has no delete. Untested.
+
+## Accounts popup
+
+Sidebar → Config → Accounts (`GET /dashboard/account-config[?owner=<id>]`, form at `/dashboard/account-config/form[?id=<id>]`). Lists open and closed accounts. Add goes to `POST /accounts`, edit to `PUT /accounts/{id}`.
+
+- Owner and currency are fixed after creation. The balance changes only through Adjust balance.
+- Accounts the Gmail import finds by name (`IsImportName` in `app/accounts/model.go`) cannot be renamed. Keep that list in step with `app/gmail`.
+- An account number must be unique per owner and currency. Closing sets `closed_at`, reopening clears it.
+- Closed accounts are hidden from My Accounts, the transaction forms and the repayment account list (`GetOpenAccounts`). The edit form keeps a closed account that the transaction already uses.
+- Untested.
 
 ## Category rules popup
 
@@ -70,7 +89,6 @@ Sidebar → Config → Category rules (`GET /dashboard/category-rules`; writes g
 
 - The accounts grid, Add Account form, and group classification depend on fixed group IDs 1–8.
 - Adjust balance still uses `prompt()`; after create/adjust/cancel the page reloads or reloads every section.
-- Closed accounts (`status`) are not filtered out.
 - No combined view across owners yet (see `docs/MULTI_OWNER.md`).
 
 ## Untested behavior

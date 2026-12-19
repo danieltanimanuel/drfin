@@ -3,9 +3,11 @@ package dashboard
 import (
 	"math/big"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
+	"drfin/app/accounts"
 	"drfin/app/transactions"
 )
 
@@ -29,12 +31,43 @@ type TransactionsView struct {
 	Selected []transactions.DailyTransactionsDTO // days to show, newest first
 	NewerDay string                              // only set when exactly one day is selected
 	OlderDay string
+
+	Calendar *CalendarView // nil = list view
+}
+
+// CalendarView is the month as a Monday-first grid with the totals of each day.
+type CalendarView struct {
+	Cells       []CalendarCellView // whole weeks; Day 0 = outside the month
+	Income      *big.Float
+	Expense     *big.Float
+	Net         *big.Float // absolute value, see NetNegative
+	NetNegative bool
+}
+
+type CalendarCellView struct {
+	Day      int
+	Key      string // 2006-01-02
+	Label    string // e.g. "Monday 30 November 2026"
+	Count    int    // transactions on the day, cancelled included
+	Today    bool
+	Selected bool
+	Income   *CalendarAmountView // nil when zero
+	Expense  *CalendarAmountView
+}
+
+// CalendarAmountView holds a day total as exact value and as rounded cell text.
+type CalendarAmountView struct {
+	Exact *big.Float
+	Full  string // "1.250.000"
+	Short string // "1,3"
+	Unit  string // "jt", "rb" or ""
 }
 
 // buildTransactionsView keeps the days of `month`, then selects the days listed
 // in daysParam ("2026-11-30,2026-11-29"). Unknown keys are ignored; with no
-// valid key the latest day is selected, or every day when category is set.
-func buildTransactionsView(month time.Time, days []transactions.DailyTransactionsDTO, daysParam, category string) TransactionsView {
+// valid key the latest day is selected, or every day when category is set. With
+// calendar, the month grid is added and only the newest selected day is kept.
+func buildTransactionsView(month time.Time, days []transactions.DailyTransactionsDTO, daysParam, category string, calendar bool) TransactionsView {
 	prefix := month.Format("2006-01")
 	var inMonth []transactions.DailyTransactionsDTO
 	for _, d := range days {
@@ -91,7 +124,98 @@ func buildTransactionsView(month time.Time, days []transactions.DailyTransaction
 			view.OlderDay = view.Chips[selectedIdx+1].Key
 		}
 	}
+	if calendar {
+		view.useCalendar(month, time.Now(), inMonth)
+	}
 	return view
+}
+
+// useCalendar switches the view to the calendar, which shows one day at a time:
+// the newest selected day. days must already match the active category filter.
+func (v *TransactionsView) useCalendar(month, now time.Time, days []transactions.DailyTransactionsDTO) {
+	if len(v.Selected) > 1 {
+		v.Selected = v.Selected[:1]
+	}
+	selected := ""
+	if len(v.Selected) == 1 {
+		selected = v.Selected[0].Date.Format("2006-01-02")
+	}
+
+	byKey := make(map[string]transactions.DailyTransactionsDTO, len(days))
+	for _, d := range days {
+		byKey[d.Date.Format("2006-01-02")] = d
+	}
+
+	cal := &CalendarView{}
+	income, expense := new(big.Rat), new(big.Rat)
+	first := time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, time.UTC)
+	for i := 0; i < (int(first.Weekday())+6)%7; i++ {
+		cal.Cells = append(cal.Cells, CalendarCellView{})
+	}
+	today := now.Format("2006-01-02")
+	for day := first; day.Month() == first.Month(); day = day.AddDate(0, 0, 1) {
+		key := day.Format("2006-01-02")
+		cell := CalendarCellView{
+			Day:      day.Day(),
+			Key:      key,
+			Label:    day.Format("Monday 2 January 2006"),
+			Today:    key == today,
+			Selected: key == selected,
+		}
+		if d, ok := byKey[key]; ok {
+			in, out := moneyRat(d.IncomeTotal), moneyRat(d.ExpenseTotal)
+			income.Add(income, in)
+			expense.Add(expense, out)
+			cell.Count = len(d.Transactions)
+			cell.Income = calendarAmount(in)
+			cell.Expense = calendarAmount(out)
+		}
+		cal.Cells = append(cal.Cells, cell)
+	}
+	for len(cal.Cells)%7 != 0 {
+		cal.Cells = append(cal.Cells, CalendarCellView{})
+	}
+
+	net := new(big.Rat).Sub(income, expense)
+	cal.NetNegative = net.Sign() < 0
+	cal.Income, cal.Expense, cal.Net = ratFloat(income), ratFloat(expense), ratFloat(net.Abs(net))
+	v.Calendar = cal
+}
+
+// calendarAmount formats a day total for a calendar cell: whole rupiah, plus a
+// short form in thousands (rb) or millions (jt). Display only.
+func calendarAmount(r *big.Rat) *CalendarAmountView {
+	if r.Sign() == 0 {
+		return nil
+	}
+	a := &CalendarAmountView{Exact: ratFloat(r), Full: r.FloatString(0)}
+	n, err := strconv.ParseInt(a.Full, 10, 64)
+	if err != nil {
+		a.Short = a.Full
+		return a
+	}
+	for i := len(a.Full) - 3; i > 0; i -= 3 {
+		a.Full = a.Full[:i] + "." + a.Full[i:]
+	}
+
+	switch {
+	case n >= 99_950_000:
+		a.Short, a.Unit = strconv.FormatInt((n+500_000)/1_000_000, 10), "jt"
+	case n >= 999_500:
+		tenths := (n + 50_000) / 100_000
+		a.Short, a.Unit = strconv.FormatInt(tenths/10, 10), "jt"
+		if tenths%10 != 0 {
+			a.Short += "," + strconv.FormatInt(tenths%10, 10)
+		}
+	case n >= 1_000:
+		a.Short, a.Unit = strconv.FormatInt((n+500)/1_000, 10), "rb"
+	default:
+		a.Short = a.Full
+	}
+	if n >= 1_000_000_000 { // too long for a cell at any width
+		a.Full = a.Short + " " + a.Unit
+	}
+	return a
 }
 
 // hasCategory reports whether the grid shows a category for this transaction.
@@ -134,7 +258,7 @@ func filterByCategory(days []transactions.DailyTransactionsDTO, category string)
 				continue
 			}
 			kept = append(kept, t)
-			if t.Status == transactions.StatusCancelled {
+			if t.Status == transactions.StatusCancelled || t.Currency != accounts.CurrencyIDR {
 				continue
 			}
 			switch t.Type.Name {

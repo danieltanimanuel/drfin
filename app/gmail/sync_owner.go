@@ -3,7 +3,9 @@ package gmail
 import (
 	"context"
 	"drfin/app/owners"
+	"drfin/app/shared/logdr"
 	"fmt"
+	"strings"
 )
 
 type OwnerSyncResult struct {
@@ -13,8 +15,16 @@ type OwnerSyncResult struct {
 	Error   string `json:"error,omitempty"`
 }
 
-// SyncOwners syncs one owner, or every owner when ownerID is nil.
-// Owners are independent: one failure does not stop the rest.
+// recoverSync turns a panic into an error so one owner cannot break the request.
+func recoverSync(fn func() error) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic during sync: %v", r)
+		}
+	}()
+	return fn()
+}
+
 func (s *Service) resolveOwners(ownerIDs []int) ([]owners.Owner, error) {
 	if len(ownerIDs) == 0 {
 		return s.ownerRepository.List()
@@ -53,14 +63,18 @@ func (s *Service) SyncOwners(ctx context.Context, ownerIDs []int) ([]OwnerSyncRe
 			results = append(results, res)
 			continue
 		}
-		err := func() (err error) {
-			defer func() {
-				if r := recover(); r != nil {
-					err = fmt.Errorf("panic during sync: %v", r)
-				}
-			}()
-			return s.syncMail(ctx, o)
-		}()
+		run := s.startRun(o.ID)
+		err := recoverSync(func() error { return s.syncMail(ctx, o, run) })
+		// Runs even after a failed sync; its own problems are only noted in the log.
+		if derr := recoverSync(func() error { s.discover(o.ID, run); return nil }); derr != nil {
+			run.discoveryError = derr.Error()
+		}
+		// Needs the bank transactions, so it runs after the import.
+		if serr := recoverSync(func() error { return s.describeShopeePayments(ctx, o, run) }); serr != nil {
+			logdr.Error("describe Shopee payments", serr)
+			run.discoveryError = strings.TrimPrefix(run.discoveryError+"; "+serr.Error(), "; ")
+		}
+		s.saveRun(o.ID, run, err)
 		s.progress.finish(o.ID, err)
 		if err != nil {
 			res.OK = false

@@ -7,7 +7,7 @@
 .transaction-table th,
 .transaction-table td {
   padding: 8px 10px;
-  border-bottom: 1px solid #e0e0e0;
+  border-bottom: 1px solid var(--color-border);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -15,7 +15,7 @@
 .transaction-table th {
   text-align: left;
   font-weight: 600;
-  background-color: #f8f8f8;
+  background-color: var(--color-surface-2);
 }
 
 .text-left {
@@ -31,22 +31,22 @@
 }
 
 .income {
-  color: #2e7d32; /* green */
+  color: var(--color-income);
   font-weight: 600;
 }
 
 .transfer {
-  color: #5f6368; /* grey */
+  color: var(--color-neutral);
   font-weight: 600;
 }
 
 .expense {
-  color: #c62828; /* red */
+  color: var(--color-expense);
   font-weight: 600;
 }
 
 .transaction-table tr:hover {
-  background-color: #f5f5f5;
+  background-color: var(--color-surface-2);
 }
 
 .transaction-table th:nth-child(1),
@@ -69,7 +69,7 @@
 .cell-sub {
   margin-top: 2px;
   font-size: 0.78rem;
-  color: #6b7280;
+  color: var(--color-text-subtle);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -85,13 +85,13 @@
 }
 
 .category-unknown {
-  background-color: #fdecea;   /* soft red */
-  color: #b71c1c;
+  background-color: var(--color-warning-soft);
+  color: var(--color-warning);
 }
 
 .category-known {
-  background-color: #f1f1f1;
-  color: #333;
+  background-color: var(--color-surface-2);
+  color: var(--color-text);
 }
 
 .type-badge {
@@ -102,31 +102,31 @@
 }
 
 .type-expense {
-    color: #c62828;
-    background: #ffebee;
+    color: var(--color-expense);
+    background: var(--color-expense-soft);
 }
 
 .type-income {
-    color: #2e7d32;
-    background: #e8f5e9;
+    color: var(--color-income);
+    background: var(--color-income-soft);
 }
 
 .type-transfer {
-    color: #1565c0;
-    background: #e3f2fd;
+    color: var(--color-primary);
+    background: var(--color-primary-soft);
 }
 
 .type-lend {
-    color: #ef6c00;
-    background: #fff3e0;
+    color: var(--color-warning);
+    background: var(--color-warning-soft);
 }
 
 .type-borrow {
-    color: #6a1b9a;
-    background: #f3e5f5;
+    color: var(--color-neutral);
+    background: var(--color-surface-2);
 }
 
 .type-adjustment {
-    color: #555;
-    background: #eee;
+    color: var(--color-neutral);
+    background: var(--color-surface-2);
 }

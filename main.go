@@ -10,16 +10,33 @@ import (
 
 	_ "github.com/lib/pq"
 
+	"drfin/app/assets"
 	"drfin/app/gmail"
+	"drfin/app/schedule"
 	"flag"
 )
 
 func main() {
 
 	authorize := flag.Int("authorize-owner", 0, "run the Gmail OAuth flow for this owner id and exit")
+	authorizeCalendar := flag.Int("authorize-calendar", 0, "run the Google Calendar (read-only) OAuth flow for this owner id and exit")
+	authorizeBondCalendar := flag.Bool("authorize-bond-calendar", false, "run the OAuth flow for the shared bond reminder calendar (can edit events) and exit")
 	flag.Parse()
 	if *authorize > 0 {
 		if err := gmail.AuthorizeOwner(*authorize); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if *authorizeCalendar > 0 {
+		if err := schedule.AuthorizeOwner(*authorizeCalendar); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+
+	if *authorizeBondCalendar {
+		if err := assets.AuthorizeBondCalendar(); err != nil {
 			log.Fatal(err)
 		}
 		return

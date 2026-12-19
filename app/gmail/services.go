@@ -8,9 +8,11 @@ import (
 	"drfin/app/owners"
 	"drfin/app/processedgmail"
 	"drfin/app/shared/logdr"
+	"drfin/app/synclog"
 	"drfin/app/transactions"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -39,9 +41,10 @@ type Service struct {
 	accountService           *accounts.Service
 	lastEmailRepository      *lastemail.Repository
 	processedGmailRepository *processedgmail.Repository
-	ownerRepository 		 *owners.Repository
+	ownerRepository          *owners.Repository
 	progress                 *progressTracker
-	categoryRuleRepository 	 *categoryrules.Repository
+	categoryRuleRepository   *categoryrules.Repository
+	syncLogRepository        *synclog.Repository
 }
 
 // ErrSkipEmail is returned by a handler to say "intentionally not imported".
@@ -53,8 +56,9 @@ func NewService(transactionService *transactions.Service,
 	lastEmailRepository *lastemail.Repository,
 	processedGmailRepository *processedgmail.Repository,
 	ownerRepository *owners.Repository,
-	categoryRuleRepository *categoryrules.Repository) *Service {
-	return &Service{transactionService: transactionService, accountService: accountService, lastEmailRepository: lastEmailRepository, processedGmailRepository: processedGmailRepository, ownerRepository: ownerRepository, progress: newProgressTracker(), categoryRuleRepository: categoryRuleRepository}
+	categoryRuleRepository *categoryrules.Repository,
+	syncLogRepository *synclog.Repository) *Service {
+	return &Service{transactionService: transactionService, accountService: accountService, lastEmailRepository: lastEmailRepository, processedGmailRepository: processedGmailRepository, ownerRepository: ownerRepository, progress: newProgressTracker(), categoryRuleRepository: categoryRuleRepository, syncLogRepository: syncLogRepository}
 }
 
 func shouldProcessTitle(format EmailTitle) bool {
@@ -68,10 +72,10 @@ func shouldProcessTitle(format EmailTitle) bool {
 }
 
 var allowedTitles = map[EmailTitle]struct{}{
-	EmailTitleCreditCardBCA: {},
+	EmailTitleCreditCardBCA:         {},
 	EmailTitleCreditCardBCAReversal: {},
-	EmailTitleTransaksiBlu:  {},
-	EmailTitleTransaksiBCA:  {},
+	EmailTitleTransaksiBlu:          {},
+	EmailTitleTransaksiBCA:          {},
 }
 
 func IsAllowedEmailTitle(subject string) bool {
@@ -79,11 +83,17 @@ func IsAllowedEmailTitle(subject string) bool {
 	return ok
 }
 
-func (s *Service) syncMail(ctx context.Context, owner owners.Owner) error {
+func (s *Service) syncMail(ctx context.Context, owner owners.Owner, run *runLog) error {
 	s.progress.phase(owner.ID, PhaseListing)
 	srv, err := authO2(owner.ID)
 	if err != nil {
 		return err
+	}
+	run.srv = srv
+	// The address makes "Open in Gmail" links land in the right account.
+	if profile, perr := srv.Users.GetProfile("me").Do(); perr == nil {
+		run.gmailAddress = profile.EmailAddress
+		s.progress.address(owner.ID, profile.EmailAddress)
 	}
 
 	// 1. Load checkpoint
@@ -91,6 +101,7 @@ func (s *Service) syncMail(ctx context.Context, owner owners.Owner) error {
 	if err != nil {
 		return err
 	}
+	run.checkpoint = lastInternalDate
 	logdr.Info("checkpoint internal_date:", "lastinternaldate", lastInternalDate)
 
 	// 2. Coarse Gmail query (date-based)
@@ -113,6 +124,7 @@ func (s *Service) syncMail(ctx context.Context, owner owners.Owner) error {
 		msg, err := fetchMessageByID(srv, "me", m.Id)
 		if err != nil {
 			s.progress.failure(owner.ID, SyncFailure{GmailID: m.Id, Error: err.Error()})
+			run.emails = append(run.emails, synclog.Email{GmailID: m.Id, Outcome: synclog.OutcomeFailed, Error: err.Error()})
 			return fmt.Errorf("fetch gmail message %s: %w", m.Id, err)
 		}
 		fullMsgs = append(fullMsgs, msg)
@@ -152,7 +164,6 @@ func (s *Service) syncMail(ctx context.Context, owner owners.Owner) error {
 			continue
 		}
 
-
 		// Skip if already successfully processed
 		exists, err := s.processedGmailRepository.Exists(owner.ID, message.Id)
 		if err != nil {
@@ -169,20 +180,23 @@ func (s *Service) syncMail(ctx context.Context, owner owners.Owner) error {
 		logdr.Info("Processing email", "email_id", message.Id, "subject", title)
 		data, err := s.processMessage(ctx, owner, message)
 		if errors.Is(err, ErrSkipEmail) {
-			logdr.Warn("Skipping email: unsupported currency", "email_id", message.Id, "subject", title)
+			logdr.Warn("Skipping email", "email_id", message.Id, "subject", title, "reason", err.Error())
 			if rerr := s.processedGmailRepository.RecordSuccess(owner.ID, message.Id, message.InternalDate, nil); rerr != nil {
 				s.progress.failure(owner.ID, newSyncFailure(message, rerr))
 				syncErr = fmt.Errorf("gmail id %s (%q): record skip: %w", message.Id, title, rerr)
+				run.add(message, synclog.OutcomeFailed, nil, syncErr)
 				break
 			}
 			safeInternalDate = message.InternalDate
 			s.progress.skipped(owner.ID)
+			run.add(message, synclog.OutcomeUnsupported, nil, err)
 			continue
 		}
 		if err != nil {
 			s.failMessage(owner.ID, message, title, data, err)
 			s.progress.failure(owner.ID, newSyncFailure(message, err))
 			syncErr = fmt.Errorf("gmail id %s (%q): %w", message.Id, title, err)
+			run.add(message, synclog.OutcomeFailed, nil, err)
 			break
 		}
 
@@ -194,6 +208,7 @@ func (s *Service) syncMail(ctx context.Context, owner owners.Owner) error {
 			}
 			s.progress.failure(owner.ID, newSyncFailure(message, rerr))
 			syncErr = fmt.Errorf("gmail id %s (%q): transaction created (id=%s) but not recorded: %w", message.Id, title, txID, rerr)
+			run.add(message, synclog.OutcomeFailed, data.TransactionID, syncErr)
 			break
 		}
 
@@ -201,6 +216,7 @@ func (s *Service) syncMail(ctx context.Context, owner owners.Owner) error {
 
 		totalProcessed++
 		s.progress.imported(owner.ID)
+		run.add(message, synclog.OutcomeImported, data.TransactionID, nil)
 	}
 
 	logdr.Info("Sync finished")
@@ -222,10 +238,10 @@ func (s *Service) syncMail(ctx context.Context, owner owners.Owner) error {
 // --------------------
 func (s *Service) createTransactionFromGmail(ctx context.Context, data *GmailExtractedData) error {
 	handlers := map[EmailTitle]func(context.Context, *GmailExtractedData) error{
-		EmailTitleCreditCardBCA: s.handleCreditCardBCA,
+		EmailTitleCreditCardBCA:         s.handleCreditCardBCA,
 		EmailTitleCreditCardBCAReversal: s.handleCreditCardBCAReversal,
-		EmailTitleTransaksiBlu:  s.handleTransaksiBlu,
-		EmailTitleTransaksiBCA:  s.handleTransaksiBCA,
+		EmailTitleTransaksiBlu:          s.handleTransaksiBlu,
+		EmailTitleTransaksiBCA:          s.handleTransaksiBCA,
 	}
 
 	logdr.Info(string(data.Title))
@@ -238,7 +254,12 @@ func (s *Service) createTransactionFromGmail(ctx context.Context, data *GmailExt
 // processMessage extracts one email and creates its transaction.
 // A panic (bad HTML, short-string slicing) becomes a recorded error instead of a lost request.
 func (s *Service) processMessage(ctx context.Context, owner owners.Owner, message *gmail.Message) (data *GmailExtractedData, err error) {
-	defer func() { /* unchanged recover block */ }()
+	defer func() {
+		if r := recover(); r != nil {
+			logdr.Info("panic while processing email", "email_id", message.Id, "panic", r, "stack", string(debug.Stack()))
+			err = fmt.Errorf("panic: %v", r)
+		}
+	}()
 
 	// Without the holder name the blu parser would silently import a transfer as an Expense.
 	if EmailTitle(extractMailTitle(message)) == EmailTitleTransaksiBlu && strings.TrimSpace(owner.BankHolderName) == "" {

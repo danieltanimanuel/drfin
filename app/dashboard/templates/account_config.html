@@ -1,0 +1,59 @@
+<div class="account-config">
+  <div class="card-head">
+    <h2>Accounts</h2>
+    <button type="button" class="btn btn-primary" id="account-config-add">Add account</button>
+  </div>
+  <div class="category-filter">
+    <label for="account-config-owner">Owner</label>
+    <select id="account-config-owner">
+      <option value="">All</option>
+      {{range .Owners}}<option value="{{.ID}}"{{if eq .ID $.SelectedOwnerID}} selected{{end}}>{{.DisplayName}}</option>{{end}}
+    </select>
+  </div>
+  <p id="account-config-status" class="muted" role="status"></p>
+
+  {{if .Accounts}}
+  <div class="account-config-scroll">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">Owner</th>
+          <th scope="col">Group</th>
+          <th scope="col" class="num">Balance</th>
+          <th scope="col" class="num">Credit limit</th>
+          <th scope="col">Currency</th>
+          <th scope="col">Status</th>
+          <th scope="col"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Accounts}}
+        <tr>
+          <td>
+            <div class="cell-main">{{.Name}}</div>
+            {{with .AccountNumber}}<div class="cell-sub">{{.}}</div>{{end}}
+          </td>
+          <td>{{.OwnerName}}</td>
+          <td>{{.GroupName}}</td>
+          <td class="num">{{formatNumber .Balance}}</td>
+          <td class="num">{{if .CreditLimit}}{{formatNumber .CreditLimit}}{{else}}–{{end}}</td>
+          <td>{{.Currency}}</td>
+          <td>{{if .IsClosed}}<span class="pill pill-muted">Closed</span>{{else}}<span class="pill">Open</span>{{end}}</td>
+          <td class="account-config-actions">
+            <button type="button" class="btn btn-sm account-config-edit" data-id="{{.ID}}" aria-label="Edit {{.Name}}">Edit</button>
+            <button type="button" class="btn btn-sm btn-ghost adjust-balance-btn" data-id="{{.ID}}" data-name="{{.Name}}" aria-label="Adjust balance of {{.Name}}">Adjust balance</button>
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <p class="muted">No accounts for this owner.</p>
+  {{end}}
+
+  <div class="popup-foot">
+    <button type="button" id="account-config-close" class="btn">Close</button>
+  </div>
+</div>

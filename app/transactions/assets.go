@@ -78,6 +78,9 @@ func (s *Service) MoveToAsset(ctx context.Context, id int, req ToAssetRequest) (
 	if t.TypeID != 1 { // Expense
 		return ToAssetResult{}, fmt.Errorf("%w: only an Expense can be moved to an asset", ErrInvalidEdit)
 	}
+	if err := s.requireIDR(tx, t.AccountID); err != nil {
+		return ToAssetResult{}, err
+	}
 	linked, err := s.AssetRepo.HasEntryForTransactionTx(ctx, tx, id)
 	if err != nil {
 		return ToAssetResult{}, err
@@ -318,6 +321,60 @@ func (s *Service) UndoAssetEntry(ctx context.Context, entryID int) error {
 	return nil
 }
 
+type CouponRequest struct {
+	AssetID int `json:"asset_id"`
+}
+
+// LinkCoupon records an Income as a coupon of a bond. The transaction and
+// the account balance are not changed.
+func (s *Service) LinkCoupon(ctx context.Context, id int, req CouponRequest) error {
+	if id <= 0 || req.AssetID <= 0 {
+		return fmt.Errorf("%w: transaction and bond are required", ErrInvalidEdit)
+	}
+	tx, err := s.Repository.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to start transaction: %w", err)
+	}
+	defer tx.Rollback() // no-op after a successful Commit
+
+	// Lock order: transaction row, then asset row (same as move, sell and undo).
+	t, err := s.Repository.GetTransactionForUpdateTx(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if t.Status == StatusCancelled {
+		return ErrAlreadyCancelled
+	}
+	if t.TypeID != 2 { // Income
+		return fmt.Errorf("%w: only an Income can be a coupon", ErrInvalidEdit)
+	}
+	linked, err := s.AssetRepo.HasEntryForTransactionTx(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if linked {
+		return fmt.Errorf("%w: undo it first", ErrHasAsset)
+	}
+	holding, err := s.AssetRepo.LockHoldingTx(ctx, tx, req.AssetID)
+	if err != nil {
+		return err
+	}
+	ownerID, err := s.AccountRepo.GetOwnerID(t.AccountID)
+	if err != nil {
+		return err
+	}
+	if holding.OwnerID != ownerID || holding.Type != assets.TypeBond {
+		return fmt.Errorf("%w: choose a bond of the same owner", ErrInvalidEdit)
+	}
+	if err := s.AssetRepo.AddCouponTx(ctx, tx, req.AssetID, id); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit coupon: %w", err)
+	}
+	return nil
+}
+
 func writeAssetError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, accounts.ErrInvalidInput), errors.Is(err, ErrInvalidEdit):
@@ -407,5 +464,31 @@ func (h *Handler) UndoAssetEntry(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(map[string]int{"entry_id": id}); err != nil {
 		log.Printf("Error encoding asset undo result: %v", err)
+	}
+}
+
+func (h *Handler) LinkCoupon(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	id, err := strconv.Atoi(mux.Vars(r)["id"])
+	if err != nil || id <= 0 {
+		http.Error(w, "Invalid transaction id", http.StatusBadRequest)
+		return
+	}
+
+	var req CouponRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		http.Error(w, "Invalid JSON", http.StatusBadRequest)
+		return
+	}
+
+	if err := h.service.LinkCoupon(ctx, id, req); err != nil {
+		writeAssetError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(map[string]int{"transaction_id": id}); err != nil {
+		log.Printf("Error encoding coupon result: %v", err)
 	}
 }

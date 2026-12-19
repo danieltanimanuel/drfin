@@ -15,7 +15,8 @@ func TestAccountFromSourceOfFund(t *testing.T) {
 		{"missing falls back to tahapan gold", "", "Tahapan Gold", true},
 		{"whitespace only falls back to tahapan gold", "   ", "Tahapan Gold", true},
 		{"unrecognized", "SOMETHING ELSE 9999", "", false},
-		{"other tahapan number is unrecognized", "TAHAPAN - 0999 - 1234567890", "", false},
+		{"other tahapan number is tahapan gold", "TAHAPAN - 0999 - 1234567890", "Tahapan Gold", true},
+		{"tahapan xpresi", "TAHAPAN XPRESI - 0999", "Tahapan Xpresi", true},
 	}
 
 	for _, tt := range tests {

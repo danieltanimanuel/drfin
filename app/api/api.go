@@ -18,7 +18,9 @@ import (
 	"drfin/app/owners"
 	"drfin/app/processedgmail"
 	"drfin/app/receivables"
+	"drfin/app/schedule"
 	"drfin/app/shared/renderer"
+	"drfin/app/synclog"
 	"drfin/app/transactions"
 	"drfin/app/transactiontypes"
 
@@ -113,12 +115,15 @@ func (apis *APIServer) Run() error {
 	// Initialize Gmail
 	ownersRepository := owners.NewRepository(apis.db)
 	categoryrulesRepository := categoryrules.NewRepository(apis.db)
-	gmailService := gmail.NewService(transactionsService, accountsService, lastEmailRepository, processedGmailRepository, ownersRepository, categoryrulesRepository)
+	gmailService := gmail.NewService(transactionsService, accountsService, lastEmailRepository, processedGmailRepository, ownersRepository, categoryrulesRepository, synclog.NewRepository(apis.db))
 	gmailHandler := gmail.NewHandler(gmailService)
 
 	// Initialize Category Rules
 	categoryrulesService := categoryrules.NewService(categoryrulesRepository, categoryService, transactionsService)
 	categoryrulesHandler := categoryrules.NewHandler(categoryrulesService)
+
+	// Initialize Schedule (Google Calendar import)
+	scheduleHandler := schedule.NewHandler(schedule.NewService(schedule.NewRepository(apis.db), ownersRepository), rend)
 
 	dashboardHandler := dashboard.NewHandler(accountsService, transactionsService, categoryService, transactiontypesService, ownersRepository, categoryrulesService, rend)
 
@@ -132,6 +137,7 @@ func (apis *APIServer) Run() error {
 	assetsHandler.RegisterHandler(router)
 	gmailHandler.RegisterHandler(router)
 	categoryrulesHandler.RegisterHandler(router)
+	scheduleHandler.RegisterHandler(router)
 	dashboardHandler.RegisterHandler(router)
 
 	// Serve static files via router

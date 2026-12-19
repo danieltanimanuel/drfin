@@ -31,6 +31,7 @@ type Transaction struct {
 	AccountID     int        `json:"account_id"`
 	AccountDestID *int       `json:"account_dest_id"`
 	Amount        *big.Float `json:"amount"`
+	DestAmount    *big.Float `json:"dest_amount,omitempty"` // Transfer between currencies: amount received, in the destination's currency
 	Description   string     `json:"description"`
 	Status        string     `json:"status"`
 	Source        string     `json:"source"`
@@ -56,6 +57,9 @@ type TransactionDTO struct {
 	ConfirmedAt   *time.Time      `json:"confirmed_at"`
 	OwnerName     string          `json:"owner_name,omitempty"`
 	AssetName     string          `json:"asset_name,omitempty"` // set when moved to an asset; list query only
+	DestAmount    *big.Float      `json:"dest_amount,omitempty"`
+	Currency      string          `json:"currency"`                // of Account
+	DestCurrency  string          `json:"dest_currency,omitempty"` // of AccountDest
 }
 
 // AmountPlain returns the amount as an unformatted 2-decimal string for form inputs.
@@ -80,6 +84,7 @@ type CreateTransactionDTO struct {
 	Account     string     `json:"account_id"`
 	AccountDest string     `json:"account_dest_id"`
 	AccountDestOwnerID int `json:"account_dest_owner_id"` // UPDATED: 0 = same owner as OwnerID
+	DestAmount  *big.Float `json:"dest_amount"` // required when the accounts differ in currency
 	Amount      *big.Float `json:"amount"` //Why *?
 	Description string     `json:"description"`
 	Status      string     `json:"status"`

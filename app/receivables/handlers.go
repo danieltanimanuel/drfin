@@ -79,7 +79,7 @@ func (h *Handler) Entries(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, list)
 }
 
-// Accounts lists the accounts that can receive a repayment: the receivable owner's accounts.
+// Accounts lists the accounts that can receive a repayment: the receivable owner's open accounts.
 func (h *Handler) Accounts(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
@@ -100,7 +100,7 @@ func (h *Handler) Accounts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	all, err := h.accounts.GetAllAccounts(&ownerID)
+	all, err := h.accounts.GetOpenAccounts(&ownerID)
 	if err != nil {
 		http.Error(w, "Failed to retrieve accounts", http.StatusInternalServerError)
 		return
@@ -112,7 +112,7 @@ func (h *Handler) Accounts(w http.ResponseWriter, r *http.Request) {
 	}
 	options := []option{}
 	for _, a := range all {
-		if a.AccountGroup.ID == loanAccountGroupID {
+		if a.AccountGroup.ID == loanAccountGroupID || a.Currency != accounts.CurrencyIDR {
 			continue
 		}
 		options = append(options, option{ID: a.ID, Name: a.Name})
