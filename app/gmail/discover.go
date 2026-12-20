@@ -89,7 +89,7 @@ func isCandidate(msg *gmail.Message) bool {
 		}
 	}
 	title := extractMailTitle(msg)
-	if shouldProcessTitle(EmailTitle(title)) || isShopeePayment(msg) {
+	if shouldProcessTitle(EmailTitle(title)) || isShopeePayment(msg) || isTokopediaEmail(msg) {
 		return false
 	}
 	return amountPattern.MatchString(title) || amountPattern.MatchString(msg.Snippet) || hasAmount(msg.Payload)

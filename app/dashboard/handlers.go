@@ -109,7 +109,7 @@ func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	view := ShellView{Owners: list, IsAll: ownerID == nil, SelectedName: "All", SelectedMonth: month.Format("2006-01"), IsAssets: r.URL.Query().Get("view") == "assets", IsSchedule: r.URL.Query().Get("view") == "schedule"}
+	view := ShellView{Owners: list, IsAll: ownerID == nil, SelectedName: "All", SelectedMonth: month.Format("2006-01"), IsAssets: r.URL.Query().Get("view") == "assets", IsSchedule: r.URL.Query().Get("view") == "schedule", IsBucket: r.URL.Query().Get("view") == "bucket"}
 	if ownerID != nil {
 		view.SelectedOwnerID = *ownerID
 		found := false

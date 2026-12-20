@@ -128,8 +128,8 @@ const (
 			WHERE a.owner_id = $1 AND t.type_id = 1 AND t.status <> 'Cancelled'
 			  AND UPPER(TRIM(t.description)) = $2
 			  AND t.amount = $3::numeric
-			  AND t.trade_date = $4::date
-			ORDER BY t.id
+			  AND t.trade_date BETWEEN $4::date AND $6::date
+			ORDER BY t.trade_date, t.id
 			LIMIT 1
 			FOR UPDATE OF t)
 		RETURNING id`

@@ -107,7 +107,7 @@ func (s *Service) describeShopeePayment(ctx context.Context, ownerID int, msg *g
 		return nil, err
 	}
 	found, err := s.transactionService.DescribeExpense(ctx, ownerID, shopeeCardMerchant,
-		payment.amount, payment.paidAt, payment.description())
+		payment.amount, payment.paidAt, payment.paidAt, payment.description())
 	if err != nil || found == 0 {
 		return nil, err
 	}
@@ -200,8 +200,13 @@ func (p shopeePayment) description() string {
 	if len(p.sellers) > 0 {
 		suffix = " - Penjual: " + strings.Join(p.sellers, ", ")
 	}
-	text := []rune(strings.Join(names, "; "))
-	// Cut the items, not the seller.
+	return fitDescription(strings.Join(names, "; "), suffix)
+}
+
+// fitDescription joins text and suffix within maxDescriptionLength, cutting the
+// text (the items) before the suffix (the seller).
+func fitDescription(items, suffix string) string {
+	text := []rune(items)
 	if room := maxDescriptionLength - len([]rune(suffix)); room > 0 && len(text) > room {
 		text = text[:room]
 	}

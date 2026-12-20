@@ -41,7 +41,7 @@ func AuthorizeOwner(ownerID int) error {
 	if err != nil {
 		return err
 	}
-	authURL := config.AuthCodeURL("", oauth2.AccessTypeOffline)
+	authURL := config.AuthCodeURL("", oauth2.AccessTypeOffline, oauth2.ApprovalForce)
 	fmt.Printf("Sign in with the Google account of owner %d (calendar, read-only) and open:\n%v\n", ownerID, authURL)
 	var code string
 	fmt.Print("Enter the authorization code: ")

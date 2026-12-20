@@ -74,6 +74,10 @@ func (s *Service) SyncOwners(ctx context.Context, ownerIDs []int) ([]OwnerSyncRe
 			logdr.Error("describe Shopee payments", serr)
 			run.discoveryError = strings.TrimPrefix(run.discoveryError+"; "+serr.Error(), "; ")
 		}
+		if terr := recoverSync(func() error { return s.describeTokopediaPayments(ctx, o, run) }); terr != nil {
+			logdr.Error("describe Tokopedia payments", terr)
+			run.discoveryError = strings.TrimPrefix(run.discoveryError+"; "+terr.Error(), "; ")
+		}
 		s.saveRun(o.ID, run, err)
 		s.progress.finish(o.ID, err)
 		if err != nil {

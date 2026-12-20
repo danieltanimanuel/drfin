@@ -712,9 +712,10 @@ func (s *Service) FindReversalTarget(ctx context.Context, ownerID int, accountNa
 }
 
 // DescribeExpense sets the description of the owner's Expense with this merchant text (upper case),
-// exact amount and trade date. It returns 0 when nothing matches.
-func (s *Service) DescribeExpense(ctx context.Context, ownerID int, merchant, amount string, tradeDate time.Time, description string) (int, error) {
-	return s.Repository.DescribeExpense(ctx, ownerID, merchant, amount, tradeDate.Format("2006-01-02"), description)
+// exact amount and a trade date from `from` to `to` (both included; the oldest wins).
+// It returns 0 when nothing matches.
+func (s *Service) DescribeExpense(ctx context.Context, ownerID int, merchant, amount string, from, to time.Time, description string) (int, error) {
+	return s.Repository.DescribeExpense(ctx, ownerID, merchant, amount, from.Format("2006-01-02"), to.Format("2006-01-02"), description)
 }
 
 // CancelTransaction soft-deletes a transaction: it reverses the balance effect
@@ -905,8 +906,8 @@ func (s *Service) SplitTransaction(ctx context.Context, id int, req SplitRequest
 	if !ok {
 		return SplitResult{}, fmt.Errorf("could not parse transaction amount %q", total)
 	}
-	if keepRat.Sign() <= 0 || keepRat.Cmp(totalRat) >= 0 {
-		return SplitResult{}, fmt.Errorf("%w: keep amount must be above 0 and below %s", ErrInvalidEdit, total)
+	if keepRat.Sign() < 0 || keepRat.Cmp(totalRat) >= 0 {
+		return SplitResult{}, fmt.Errorf("%w: keep amount must be 0 or more and below %s", ErrInvalidEdit, total)
 	}
 	loan := new(big.Rat).Sub(totalRat, keepRat).FloatString(2)
 

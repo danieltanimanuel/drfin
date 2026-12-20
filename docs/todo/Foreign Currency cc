@@ -1,8 +1,0 @@
-# TODO: foreign-currency credit-card transactions
-
-Moved from `docs/FEATURES.md`. Read only when working on credit-card import or foreign currency. Not implemented; do not build it unless requested.
-
-BCA credit-card notifications in a foreign currency (observed: `MYR`, e.g. a
-Shopee MY purchase) cannot be imported. The `Sejumlah` field has a currency
-prefix other than IDR, and the amount parser fails on it.
-

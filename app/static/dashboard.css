@@ -763,6 +763,17 @@ button.cal-cell.is-selected { background: var(--color-primary-soft); box-shadow:
 .sched-cal-list select { flex: none; }
 .sched-form-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-3); }
 
+/* Bucket list */
+.modal:has(#bucket-form) { width: 560px; }
+.bucket-help { margin-bottom: var(--space-3); font-size: var(--text-sm); }
+.bucket-badges, .bucket-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.bucket-actions { margin-top: auto; padding-top: var(--space-2); }
+.bucket-actions .btn { margin: 0; }
+.bucket-note { margin: 0; font-size: var(--text-sm); white-space: pre-line; overflow-wrap: anywhere; }
+.bucket-overdue { color: var(--color-warning); font-size: var(--text-sm); font-weight: 500; }
+.goal-grid > .empty-state { grid-column: 1 / -1; }
+.bucket-closed > summary { font-weight: 500; cursor: pointer; }
+
 /* Receivables (moved from the inline <style> in dashboard.html) */
 .receivables-title { margin-top: var(--space-5); }
 .receivable-list { list-style: none; margin: 0; padding: 0; }

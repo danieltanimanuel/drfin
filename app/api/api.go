@@ -10,6 +10,7 @@ import (
 	"drfin/app/accountgroups"
 	"drfin/app/accounts"
 	"drfin/app/assets"
+	"drfin/app/bucketlist"
 	"drfin/app/categories"
 	"drfin/app/categoryrules"
 	"drfin/app/dashboard"
@@ -99,7 +100,11 @@ func (apis *APIServer) Run() error {
 
 	// Initialize Assets
 	assetsRepository := assets.NewRepository(apis.db)
-	assetsHandler := assets.NewHandler(assets.NewService(assetsRepository))
+	assetsService := assets.NewService(assetsRepository)
+	assetsHandler := assets.NewHandler(assetsService)
+
+	// Initialize Bucket List
+	bucketlistHandler := bucketlist.NewHandler(bucketlist.NewService(bucketlist.NewRepository(apis.db), assetsService))
 
 	// Initialize Transactions
 	transactionsRepository := transactions.NewRepository(apis.db)
@@ -138,6 +143,7 @@ func (apis *APIServer) Run() error {
 	gmailHandler.RegisterHandler(router)
 	categoryrulesHandler.RegisterHandler(router)
 	scheduleHandler.RegisterHandler(router)
+	bucketlistHandler.RegisterHandler(router)
 	dashboardHandler.RegisterHandler(router)
 
 	// Serve static files via router

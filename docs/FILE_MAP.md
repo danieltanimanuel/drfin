@@ -20,6 +20,7 @@ Read the "Start" files first and open "Also" only if needed. Paths are under `ap
 | Gmail sync flow / checkpoint | `gmail/services.go` `syncMail`, `processMessage`, `failMessage` | `gmail/sync_owner.go`, `lastemail/`, `processedgmail/` | RISKS, MULTI_OWNER |
 | New bank email / parser bug | `gmail/extractor.go`, `gmail/parse.go` | bank file: `bca.go`, `bca_pocket.go`, `bca_valas.go` (foreign currency), `bca_blu.go` (BCA to blu), `blu.go`, `credit_card_bca.go`; sample in `resources/sample_html/` | RISKS |
 | Gmail → transaction save | `gmail/save.go` `saveTransaction` | `gmail/services.go` `createTransactionFromGmail` | — |
+| Shop email → Expense description | `gmail/shopee.go`, `gmail/tokopedia.go` | `transactions/query.go` `queryDescribeExpense`, `gmail/sync_owner.go` | FEATURES |
 | Category list popup (add / rename) | `categories/service.go` | `categories/handlers.go`, `dashboard/category_config.go` | DASHBOARD |
 | Auto-categorization rules | `categoryrules/matcher.go` `Match` | `gmail/categorize.go`, `resources/SQL/category_rules.sql` | — |
 | Rule config popup / run on existing | `categoryrules/service.go` | `categoryrules/handlers.go`, `dashboard/category_rules.go`, `transactions/repository.go` `CategorizeUnknown` | DASHBOARD |
@@ -27,6 +28,7 @@ Read the "Start" files first and open "Also" only if needed. Paths are under `ap
 | Sync progress / scan endpoint | `gmail/handlers.go`, `gmail/progress.go` | — | — |
 | Sync history / unhandled emails | `gmail/runlog.go`, `gmail/discover.go`, `synclog/` | `resources/SQL/gmail_sync_log.sql`, `dashboard.html` | GMAIL_SYNC_LOG |
 | Schedule / Google Calendar | `schedule/service.go`, `schedule/overlap.go` | `schedule/google.go` (auth, fetch), `schedule/repository.go`, `dashboard/templates/schedule_*.html`, `resources/SQL/schedule.sql` | SCHEDULE |
+| Bucket list | `bucketlist/service.go` | `bucketlist/repository.go`, `dashboard.html`, `resources/SQL/bucket_list.sql` | BUCKET_LIST |
 | Dashboard page / fragment | `dashboard/handlers.go` | `dashboard/templates/<grid>.html`, `dashboard/*_view.go` | DASHBOARD |
 | Dashboard JS / form behavior | `dashboard/templates/dashboard.html` (all JS here) | — | DASHBOARD |
 | Overview / cashflow numbers | `dashboard/overview_handlers.go`, `overview_view.go` | `transactions/services.go` `Get*CategoryAggregates` | DASHBOARD |

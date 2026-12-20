@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>{{if .IsAssets}}Assets{{else if .IsSchedule}}Schedule{{else}}Dashboard{{end}} · {{.SelectedName}}</title>
+  <title>{{if .IsAssets}}Assets{{else if .IsSchedule}}Schedule{{else if .IsBucket}}Bucket list{{else}}Dashboard{{end}} · {{.SelectedName}}</title>
   <link rel="preload" href="/static/fonts/fira-sans-400.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/static/tokens.css" />
   <link rel="stylesheet" href="/static/style.css" />
@@ -12,20 +12,21 @@
   <link rel="stylesheet" href="/static/dashboard.css" />
   <script src="https://unpkg.com/htmx.org@1.9.10"></script>
 </head>
-<body data-owner-id="{{if not .IsAll}}{{.SelectedOwnerID}}{{end}}" data-month="{{.SelectedMonth}}" data-view="{{if .IsAssets}}assets{{else if .IsSchedule}}schedule{{end}}">
+<body data-owner-id="{{if not .IsAll}}{{.SelectedOwnerID}}{{end}}" data-month="{{.SelectedMonth}}" data-view="{{if .IsAssets}}assets{{else if .IsSchedule}}schedule{{else if .IsBucket}}bucket{{end}}">
   <div class="app-shell">
     <aside class="sidebar" aria-label="Menu and owners">
       <nav class="sidebar-nav sidebar-menu" aria-label="Menu">
         <span class="sidebar-label">Menu</span>
-        <a href="/dashboard{{if not .IsAll}}?owner={{.SelectedOwnerID}}{{end}}" class="sidebar-link{{if not (or .IsAssets .IsSchedule)}} is-active{{end}}">Dashboard</a>
+        <a href="/dashboard{{if not .IsAll}}?owner={{.SelectedOwnerID}}{{end}}" class="sidebar-link{{if not (or .IsAssets .IsSchedule .IsBucket)}} is-active{{end}}">Dashboard</a>
         <a href="/dashboard?view=assets{{if not .IsAll}}&owner={{.SelectedOwnerID}}{{end}}" class="sidebar-link{{if .IsAssets}} is-active{{end}}">Assets</a>
         <a href="/dashboard?view=schedule{{if not .IsAll}}&owner={{.SelectedOwnerID}}{{end}}" class="sidebar-link{{if .IsSchedule}} is-active{{end}}">Schedule</a>
+        <a href="/dashboard?view=bucket{{if not .IsAll}}&owner={{.SelectedOwnerID}}{{end}}" class="sidebar-link{{if .IsBucket}} is-active{{end}}">Bucket list</a>
       </nav>
       <nav class="sidebar-nav">
         <span class="sidebar-label">Owners</span>
-        <a href="/dashboard{{if .IsAssets}}?view=assets{{else if .IsSchedule}}?view=schedule{{end}}" class="sidebar-link{{if .IsAll}} is-active{{end}}"{{if .IsAll}} aria-current="page"{{end}}>All</a>
+        <a href="/dashboard{{if .IsAssets}}?view=assets{{else if .IsSchedule}}?view=schedule{{else if .IsBucket}}?view=bucket{{end}}" class="sidebar-link{{if .IsAll}} is-active{{end}}"{{if .IsAll}} aria-current="page"{{end}}>All</a>
         {{range .Owners}}
-          <a href="/dashboard?owner={{.ID}}{{if $.IsAssets}}&view=assets{{else if $.IsSchedule}}&view=schedule{{end}}" class="sidebar-link{{if eq .ID $.SelectedOwnerID}} is-active{{end}}"{{if eq .ID $.SelectedOwnerID}} aria-current="page"{{end}}>{{.DisplayName}}</a>
+          <a href="/dashboard?owner={{.ID}}{{if $.IsAssets}}&view=assets{{else if $.IsSchedule}}&view=schedule{{else if $.IsBucket}}&view=bucket{{end}}" class="sidebar-link{{if eq .ID $.SelectedOwnerID}} is-active{{end}}"{{if eq .ID $.SelectedOwnerID}} aria-current="page"{{end}}>{{.DisplayName}}</a>
         {{end}}
       </nav>
       <nav class="sidebar-nav sidebar-config" aria-label="Config">
@@ -43,14 +44,14 @@
           <div id="last-sync" class="last-sync" aria-live="polite"></div>
           <p class="muted">{{.SelectedName}}</p>
         </div>
-        <div class="month-picker" aria-label="Month"{{if or .IsAssets .IsSchedule}} hidden{{end}}>
+        <div class="month-picker" aria-label="Month"{{if or .IsAssets .IsSchedule .IsBucket}} hidden{{end}}>
           <button type="button" id="month-prev" class="btn" aria-label="Previous month">‹</button>
           <label for="month-input" class="sr-only">Month</label>
           <input type="month" id="month-input" value="{{.SelectedMonth}}" />
           <button type="button" id="month-next" class="btn" aria-label="Next month">›</button>
         </div>
-        <button type="button" id="sync-gmail-btn" class="btn"{{if or .IsAssets .IsSchedule}} hidden{{end}}>Sync Gmail</button>
-        <button type="button" id="categorize-btn" class="btn"{{if or .IsAssets .IsSchedule}} hidden{{end}}>Categorize</button>
+        <button type="button" id="sync-gmail-btn" class="btn"{{if or .IsAssets .IsSchedule .IsBucket}} hidden{{end}}>Sync Gmail</button>
+        <button type="button" id="categorize-btn" class="btn"{{if or .IsAssets .IsSchedule .IsBucket}} hidden{{end}}>Categorize</button>
         {{if .IsSchedule}}
         <button type="button" id="sched-calendars-btn" class="btn">Calendars</button>
         <button type="button" id="sched-rules-btn" class="btn">Activity rules</button>
@@ -59,7 +60,10 @@
         <div id="sync-owner-data" hidden>
           {{range .Owners}}<span data-id="{{.ID}}" data-name="{{.DisplayName}}"></span>{{end}}
         </div>
-        {{if and (not .IsAll) (not .IsAssets) (not .IsSchedule)}}
+        {{if .IsBucket}}
+        <button type="button" id="bucket-add-btn" class="btn btn-primary">+ Add item</button>
+        {{end}}
+        {{if and (not .IsAll) (not .IsAssets) (not .IsSchedule) (not .IsBucket)}}
           <nav class="quick-actions" aria-label="Quick actions">
             <button type="button" id="add-account-btn" class="btn">+ Add Account</button>
             <button type="button" id="new-transaction-btn" class="btn btn-primary">+ New Transaction</button>
@@ -162,6 +166,30 @@
       <section class="card">
         <div id="sched-period"></div>
       </section>
+      {{else if .IsBucket}}
+      <section id="bucket-kpis" class="kpi-strip" aria-label="Bucket list totals"></section>
+      <div id="bucket-filters" class="asset-chips" role="group" aria-label="Filter by category"></div>
+      <section class="card">
+        <h2>Soon will buy</h2>
+        <p class="muted bucket-help">Planned within 60 days, or overdue.</p>
+        <div id="bucket-soon" class="goal-grid"></div>
+      </section>
+      <section class="card">
+        <h2>Saving for it</h2>
+        <p class="muted bucket-help">Needs some time to collect the money.</p>
+        <div id="bucket-saving" class="goal-grid"></div>
+      </section>
+      <section class="card">
+        <h2>Can buy, not now</h2>
+        <p class="muted bucket-help">The money is there, the timing is not right yet.</p>
+        <div id="bucket-waiting" class="goal-grid"></div>
+      </section>
+      <section class="card">
+        <details class="bucket-closed">
+          <summary>Bought and dropped <span id="bucket-closed-count"></span></summary>
+          <div id="bucket-closed"></div>
+        </details>
+      </section>
       {{else}}
       <section id="overview-grid" aria-label="Month summary"></section>
 
@@ -208,6 +236,7 @@
         const OWNER_ID = document.body.dataset.ownerId;
     const IS_ASSETS = document.body.dataset.view === "assets";
     const IS_SCHEDULE = document.body.dataset.view === "schedule";
+    const IS_BUCKET = document.body.dataset.view === "bucket";
 
     let currentMonth = document.body.dataset.month;
     let selectedDays = null; // null = server default (latest day)
@@ -315,7 +344,7 @@
       ]);
     }
 
-    if (!IS_ASSETS && !IS_SCHEDULE) loadGrids();
+    if (!IS_ASSETS && !IS_SCHEDULE && !IS_BUCKET) loadGrids();
 
     function setMonth(m) {
       if (!m) return;
@@ -1228,7 +1257,7 @@
       document.getElementById("modal-content").innerHTML =
         '<div class="sync-box" data-split-id="' + esc(btn.dataset.id) + '"><h2>Split expense</h2>'
         + '<div class="muted">Total ' + esc(btn.dataset.amount) + '</div>'
-        + '<label>Amount to keep as your expense<br><input type="text" id="split-keep" inputmode="decimal" autocomplete="off"></label><br>'
+        + '<label>Amount to keep as your expense (0 = lend it all)<br><input type="text" id="split-keep" inputmode="decimal" autocomplete="off"></label><br>'
         + '<label>Who owes the rest?<br><input type="text" id="split-receivable" list="split-receivable-list" maxlength="255" autocomplete="off"></label>'
         + '<datalist id="split-receivable-list">' + names.map(n => '<option value="' + esc(n) + '"></option>').join("") + '</datalist>'
         + '<div class="muted">Pick an existing name or type a new one.</div>'
@@ -2680,7 +2709,169 @@
       openSchedRules();
     });
 
-    if (IS_ASSETS) {
+    // Bucket list page (?view=bucket). The server computes every amount, the page only formats it.
+    const BUCKET_CATEGORIES = ["Priority", "Holiday", "Nice to have"];
+    const BUCKET_BADGES = { "Priority": "badge-warning", "Holiday": "badge-info", "Nice to have": "category-known" };
+    let bucket = { items: [], goals: [] };
+    let bucketFilter = ""; // category, empty = all
+
+    async function loadBucketList() {
+      ["bucket-kpis", "bucket-soon", "bucket-saving", "bucket-waiting"].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el.innerHTML.trim()) el.innerHTML = SKELETON_HTML;
+      });
+      try {
+        bucket = await getJSON("/bucket-list" + ownerQueryString);
+        renderBucketList();
+      } catch (err) {
+        ["bucket-soon", "bucket-saving", "bucket-waiting"].forEach(id => document.getElementById(id).innerHTML = "");
+        document.getElementById("bucket-kpis").innerHTML = '<div class="alert alert-error" role="alert"><span>Could not load the bucket list: ' + esc(err.message)
+          + '</span><button type="button" class="btn btn-sm" data-bucket-retry>Retry</button></div>';
+      }
+    }
+
+    function bucketWhen(i) {
+      if (!i.target_date) return "No date set";
+      const days = Math.abs(i.days_left) + (Math.abs(i.days_left) === 1 ? " day" : " days");
+      return (i.stage === "Waiting" ? "Look again on " : "Buy by ") + i.target_date + " · "
+        + (i.days_left === 0 ? "today" : i.days_left > 0 ? "in " + days : days + " overdue");
+    }
+
+    function bucketCard(i) {
+      const badge = (cls, text) => '<span class="badge ' + cls + '">' + esc(text) + "</span>";
+      const button = (cls, attr, text) => '<button type="button" class="btn btn-sm ' + cls + '" ' + attr + ' aria-label="' + esc(text + ": " + i.name) + '">' + text + "</button>";
+      let plan = "";
+      if (i.stage === "Saving" && i.price) {
+        if (!Number(i.remaining)) plan = "Fully saved, ready to buy";
+        else if (i.monthly) plan = "Save Rp. " + fmtMoney(i.monthly) + " / month";
+        else plan = "Rp. " + fmtMoney(i.remaining) + " still to save";
+      }
+      return '<div class="goal-card">'
+        + '<div class="goal-head"><h3>' + esc(i.name) + "</h3></div>"
+        + '<div class="bucket-badges">' + badge(BUCKET_BADGES[i.category], i.category)
+        + badge("category-known", i.owner_id ? ownerNames[i.owner_id] || i.owner_id : "Family")
+        + (i.soon ? badge("category-known", i.stage === "Waiting" ? "Can buy" : "Saving") : "") + "</div>"
+        + (i.price ? '<span class="goal-total">' + rp(i.price) + "</span>" : '<span class="muted">No price yet</span>')
+        + (i.percent && i.stage === "Saving"
+          ? '<div class="bar-track"><div class="bar-fill bar-asset" style="width:' + Math.max(0, Math.min(100, Number(i.percent))) + '%"></div></div>' : "")
+        + (i.saved && i.stage === "Saving"
+          ? '<span class="muted">' + (i.percent ? esc(i.percent) + "% · " : "") + "Rp. " + fmtMoney(i.saved) + " in goal " + esc(i.goal_name) + "</span>" : "")
+        + (plan ? "<strong>" + esc(plan) + "</strong>" : "")
+        + '<span class="' + (i.target_date && i.days_left < 0 ? "bucket-overdue" : "muted") + '">' + esc(bucketWhen(i)) + "</span>"
+        + (i.note ? '<p class="bucket-note">' + esc(i.note) + "</p>" : "")
+        + '<div class="bucket-actions">' + button("", 'data-bucket-edit="' + i.id + '"', "Edit")
+        + button("", 'data-bucket-id="' + i.id + '" data-bucket-stage="Bought"', "Bought")
+        + button("btn-ghost", 'data-bucket-id="' + i.id + '" data-bucket-stage="Dropped"', "Drop") + "</div></div>";
+    }
+
+    function renderBucketList() {
+      const open = bucket.items.filter(i => !i.closed_on);
+      const kpi = (label, value, hint) => '<div class="kpi"><span class="kpi-label">' + label + '</span><span class="kpi-value">' + rp(value) + '</span><span class="kpi-hint">' + hint + "</span></div>";
+      const unpriced = bucket.unpriced ? " · " + bucket.unpriced + " without a price" : "";
+      document.getElementById("bucket-kpis").innerHTML = kpi("Soon will buy", bucket.due_soon, "Next 60 days and overdue")
+        + kpi("Still to save", bucket.to_save, "All items being saved for" + unpriced)
+        + kpi("Save per month", bucket.monthly, "To reach every planned date")
+        + kpi("Can buy, not now", bucket.waiting, "Waiting for the right time");
+
+      const chip = (value, label, count) => '<button type="button" class="day-chip' + (bucketFilter === value ? " is-selected" : "") + '" data-bucket-filter="' + esc(value)
+        + '" aria-pressed="' + (bucketFilter === value) + '">' + esc(label) + "<em>" + count + "</em></button>";
+      document.getElementById("bucket-filters").innerHTML = chip("", "All", open.length)
+        + BUCKET_CATEGORIES.map(c => chip(c, c, open.filter(i => i.category === c).length)).join("");
+
+      const matches = i => !bucketFilter || i.category === bucketFilter;
+      const fill = (id, items, empty) => document.getElementById(id).innerHTML =
+        items.map(bucketCard).join("") || '<div class="empty-state">' + empty + "</div>";
+      const shown = open.filter(matches);
+      fill("bucket-soon", shown.filter(i => i.soon).sort((a, b) => a.days_left - b.days_left), "Nothing planned for the next 60 days.");
+      fill("bucket-saving", shown.filter(i => !i.soon && i.stage === "Saving"), "Nothing to save for here.");
+      fill("bucket-waiting", shown.filter(i => !i.soon && i.stage === "Waiting"), "Nothing on hold here.");
+
+      const closed = bucket.items.filter(i => i.closed_on && matches(i));
+      document.getElementById("bucket-closed-count").textContent = "(" + closed.length + ")";
+      document.getElementById("bucket-closed").innerHTML = closed.map(i => '<div class="receivable-item"><span class="receivable-name">' + esc(i.name)
+        + ' <span class="muted">' + esc(i.stage + " " + i.closed_on) + (i.price ? " · Rp. " + fmtMoney(i.price) : "") + "</span></span>"
+        + '<button type="button" class="btn btn-sm" data-bucket-id="' + i.id + '" data-bucket-stage="Saving" aria-label="Reopen: ' + esc(i.name) + '">Reopen</button></div>').join("")
+        || '<div class="empty-state">Nothing bought or dropped yet.</div>';
+    }
+
+    function openBucketForm(item) {
+      const i = item || { id: "", owner_id: Number(OWNER_ID) || 0, name: "", category: bucketFilter || "Priority", stage: "Saving", price: "", target_date: "", note: "", goal_id: 0 };
+      const field = (id, label, control, help) => '<div class="field"><label for="bucket-' + id + '">' + label + "</label>" + control + (help ? '<span class="field-help">' + help + "</span>" : "") + "</div>";
+      const select = (id, options) => '<select id="bucket-' + id + '" name="' + id + '">' + options + "</select>";
+      showModal("<h2>" + (item ? "Edit item" : "Add to bucket list") + "</h2>"
+        + '<form id="bucket-form" class="form-stack" data-bucket-item="' + i.id + '">'
+        + field("name", "What is it?", '<input type="text" id="bucket-name" name="name" maxlength="255" required autocomplete="off" value="' + esc(i.name) + '">')
+        + '<div class="form-row">'
+        + field("category", "Category", select("category", BUCKET_CATEGORIES.map(c => option(c, c, c === i.category)).join("")))
+        + field("stage", "Why not yet?", select("stage", option("Saving", "Saving for it", i.stage === "Saving") + option("Waiting", "Can buy, not now", i.stage === "Waiting")))
+        + field("price", "Price in rupiah (optional)", '<input type="text" id="bucket-price" name="price" class="input-amount" inputmode="decimal" autocomplete="off" value="' + esc(i.price) + '">', "Plain number, for example 12500000")
+        + field("target_date", "Planned date (optional)", '<input type="date" id="bucket-target_date" name="target_date" value="' + esc(i.target_date) + '">', "Buy by, or look again on")
+        + field("owner_id", "For", select("owner_id", option(0, "Whole family", !i.owner_id) + syncOwnerList.map(o => option(o.id, o.name, o.id === i.owner_id)).join("")))
+        + field("goal_id", "Savings goal (optional)", select("goal_id", option(0, "No goal", !i.goal_id) + bucket.goals.map(g => option(g.id, g.name, g.id === i.goal_id)).join("")), "Goals are managed on the Assets page")
+        + "</div>"
+        + field("note", "Note (optional)", '<textarea id="bucket-note" name="note" maxlength="1000">' + esc(i.note) + "</textarea>", "For example, why not now")
+        + '<div class="modal-actions"><button type="button" class="btn" onclick="closeModal()">Cancel</button>'
+        + '<button type="submit" class="btn btn-primary">' + (item ? "Save" : "Add") + "</button></div></form>");
+    }
+
+    document.addEventListener("click", async function (e) {
+      const btn = e.target.closest("#bucket-add-btn, [data-bucket-edit], [data-bucket-stage], [data-bucket-filter], [data-bucket-retry]");
+      if (!btn) return;
+      if (btn.id === "bucket-add-btn") {
+        openBucketForm(null);
+      } else if (btn.dataset.bucketEdit) {
+        openBucketForm(bucket.items.find(i => String(i.id) === btn.dataset.bucketEdit));
+      } else if (btn.hasAttribute("data-bucket-retry")) {
+        loadBucketList();
+      } else if (btn.hasAttribute("data-bucket-filter")) {
+        bucketFilter = btn.dataset.bucketFilter;
+        renderBucketList();
+        document.querySelector('[data-bucket-filter="' + bucketFilter + '"]').focus();
+      } else {
+        btn.disabled = true;
+        try {
+          await sendJSON("PUT", "/bucket-list/" + btn.dataset.bucketId + "/stage", { stage: btn.dataset.bucketStage });
+          if (btn.dataset.bucketStage === "Bought") showToast("Marked as bought. No transaction or balance was changed.", "success");
+          await loadBucketList();
+        } catch (err) {
+          showToast("Could not update item: " + err.message);
+        } finally {
+          btn.disabled = false;
+        }
+      }
+    });
+
+    document.addEventListener("submit", async function (e) {
+      const form = e.target;
+      if (form.id !== "bucket-form") return;
+      e.preventDefault();
+      const field = name => form.elements[name].value;
+      const id = form.dataset.bucketItem;
+      const submit = form.querySelector("[type=submit]");
+      submit.disabled = true;
+      try {
+        await sendJSON(id ? "PUT" : "POST", "/bucket-list" + (id ? "/" + id : ""), {
+          owner_id: Number(field("owner_id")),
+          name: field("name"),
+          category: field("category"),
+          stage: field("stage"),
+          price: field("price"),
+          target_date: field("target_date"),
+          note: field("note"),
+          goal_id: Number(field("goal_id"))
+        });
+        closeModal();
+        await loadBucketList();
+      } catch (err) {
+        showToast("Could not save: " + err.message);
+      } finally {
+        submit.disabled = false;
+      }
+    });
+
+    if (IS_BUCKET) {
+      loadBucketList();
+    } else if (IS_ASSETS) {
       initAssetsPage();
     } else if (IS_SCHEDULE) {
       loadSchedule();

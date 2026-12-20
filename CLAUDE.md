@@ -7,7 +7,7 @@ drfin is a personal finance tracker built with Go. It tracks accounts and transa
 
 ## Commands
 - After changing Go code or templates, do not run `go build`. Restart the app with `.\restart.ps1` (PowerShell): it replaces the previous `drfin-server` cmd window with a new one running `go run .`, and reports whether port 8080 came up.
-- Run: `go run .` (serves `localhost:8080`; PostgreSQL DSN is hard-coded in `app/db/db.go`; schema from `resources/SQL/` in order `initial_table.sql`, `initial_table_config.sql`, `populate_table.sql`; then `category_rule_runs.sql` for the rule run history and `assets.sql`, `assets_phase2.sql`, `assets_phase3.sql`, `assets_phase4.sql`, `assets_phase5.sql`, `assets_phase6.sql` for assets; `gmail_sync_log.sql` for the sync history; `schedule.sql`, `schedule_calendars.sql` for the calendar schedule; `pocket_valas.sql` for account currencies; `assets_phase7.sql` for exchange rates; `assets_phase8.sql` for bond coupon dates).
+- Run: `go run .` (serves `localhost:8080`; PostgreSQL DSN is hard-coded in `app/db/db.go`; schema from `resources/SQL/` in order `initial_table.sql`, `initial_table_config.sql`, `populate_table.sql`; then `category_rule_runs.sql` for the rule run history and `assets.sql`, `assets_phase2.sql`, `assets_phase3.sql`, `assets_phase4.sql`, `assets_phase5.sql`, `assets_phase6.sql` for assets; `gmail_sync_log.sql` for the sync history; `schedule.sql`, `schedule_calendars.sql` for the calendar schedule; `pocket_valas.sql` for account currencies; `assets_phase7.sql` for exchange rates; `assets_phase8.sql` for bond coupon dates; `bucket_list.sql` for the bucket list).
 - Authorize an owner's Gmail: `go run . -authorize-owner <id>` (writes `tokens/<id>.json`). Sync: `POST /scan-email[?owner=<id>]`.
 - Authorize an owner's Google Calendar (read-only): `go run . -authorize-calendar <id>` (writes `tokens/<id>-calendar.json`). Sync: `POST /schedule/sync[?owner=<id>]`.
 - Single package / single test: `go test ./app/gmail/ -v`, `go test ./app/accounts/ -run TestNormalizeAmount -v`.
@@ -72,6 +72,7 @@ Read these only when relevant to the task:
 - `docs/GMAIL_SYNC_LOG.md` — sync history and unhandled transaction-like emails.
 - `docs/GMAIL_RESYNC.md` — importing one old or missed email again by hand.
 - `docs/SCHEDULE.md` — Google Calendar schedule: setup, sync, overlap and free-time rules.
+- `docs/BUCKET_LIST.md` — bucket list: categories, sections, savings plan, routes.
 - `docs/todo/` — one file per unimplemented feature design. Read only the file for the task at hand.
 
 ## Token Efficiency

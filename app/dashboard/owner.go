@@ -74,4 +74,5 @@ type ShellView struct {
 	SelectedMonth   string // YYYY-MM
 	IsAssets        bool   // ?view=assets
 	IsSchedule      bool   // ?view=schedule
+	IsBucket        bool   // ?view=bucket
 }

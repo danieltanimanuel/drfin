@@ -252,9 +252,9 @@ func (r *Repository) FindReversalTarget(ctx context.Context, accountID int, amou
 
 // DescribeExpense replaces the description of the matching Expense and returns its id,
 // or 0 when there is none. Amount, status and balances are not touched.
-func (r *Repository) DescribeExpense(ctx context.Context, ownerID int, merchant, amount, date, description string) (int, error) {
+func (r *Repository) DescribeExpense(ctx context.Context, ownerID int, merchant, amount, from, to, description string) (int, error) {
 	var id int
-	err := r.db.QueryRowContext(ctx, queryDescribeExpense, ownerID, merchant, amount, date, description).Scan(&id)
+	err := r.db.QueryRowContext(ctx, queryDescribeExpense, ownerID, merchant, amount, from, description, to).Scan(&id)
 	if err == sql.ErrNoRows {
 		return 0, nil
 	}
