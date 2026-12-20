@@ -185,4 +185,7 @@ type RepayResult struct {
 	TransactionID int    `json:"transaction_id"`
 	Amount        string `json:"amount"`
 	Outstanding   string `json:"outstanding"`
+	// Set when the payment was larger than the outstanding: the extra is an Income.
+	IncomeTransactionID int    `json:"income_transaction_id,omitempty"`
+	IncomeAmount        string `json:"income_amount,omitempty"`
 }
