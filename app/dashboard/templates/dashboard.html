@@ -1662,6 +1662,7 @@
         + '<label>Paid into<br><select id="repay-account">'
         + accountsList.map(a => '<option value="' + a.id + '">' + esc(a.name) + "</option>").join("") + "</select></label><br>"
         + '<label>Amount<br><input type="text" id="repay-amount" inputmode="decimal" autocomplete="off" value="' + esc(btn.dataset.outstanding) + '"></label><br>'
+        + '<div class="muted">Anything above the outstanding is recorded as Income.</div>'
         + '<label>Note (optional)<br><input type="text" id="repay-note" maxlength="500" autocomplete="off"></label>'
         + '<div class="sync-actions"><button type="button" class="btn" id="repay-cancel">Cancel</button>'
         + '<button type="button" class="btn btn-primary" id="repay-confirm">Record payment</button></div></div>';

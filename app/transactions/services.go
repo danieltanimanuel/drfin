@@ -1015,6 +1015,7 @@ func (s *Service) UndoSplit(ctx context.Context, entryID int) (UndoSplitResult, 
 
 // RepayReceivable records money a person paid back: a positive Adjustment on the receiving
 // account (so it is not income) and a negative Repayment entry, in one SQL transaction.
+// Any amount above the outstanding is recorded as an Income on the same account.
 func (s *Service) RepayReceivable(ctx context.Context, receivableID int, req RepayRequest) (RepayResult, error) {
 	if receivableID <= 0 || req.AccountID <= 0 {
 		return RepayResult{}, fmt.Errorf("%w: receivable and account are required", accounts.ErrInvalidInput)
@@ -1045,11 +1046,6 @@ func (s *Service) RepayReceivable(ctx context.Context, receivableID int, req Rep
 	if err != nil {
 		return RepayResult{}, err
 	}
-	balanceDelta, ok := new(big.Float).SetPrec(256).SetString(amount)
-	if !ok {
-		return RepayResult{}, fmt.Errorf("could not parse amount %q", amount)
-	}
-
 	tx, err := s.Repository.db.BeginTx(ctx, nil)
 	if err != nil {
 		return RepayResult{}, fmt.Errorf("failed to start transaction: %w", err)
@@ -1072,21 +1068,17 @@ func (s *Service) RepayReceivable(ctx context.Context, receivableID int, req Rep
 	if !ok {
 		return RepayResult{}, fmt.Errorf("could not parse outstanding amount %q", outstanding)
 	}
+	// Anything above the outstanding is not a repayment: it is recorded as Income.
+	repayRat := new(big.Rat).Set(amountRat)
+	extraRat := new(big.Rat)
 	if amountRat.Cmp(outstandingRat) > 0 {
-		return RepayResult{}, fmt.Errorf("%w: amount is more than the outstanding %s", ErrInvalidEdit, outstanding)
+		repayRat.Set(outstandingRat)
+		if repayRat.Sign() < 0 {
+			repayRat.SetInt64(0)
+		}
+		extraRat.Sub(amountRat, repayRat)
 	}
 
-	description := "Repayment from " + rec.Name
-	if note != "" {
-		description += " (" + note + ")"
-	}
-	adjID, err := s.Repository.InsertAdjustmentTx(tx, req.AccountID, adjType.ID, category.ID, amount, description, time.Now())
-	if err != nil {
-		return RepayResult{}, err
-	}
-	if err := s.AccountRepo.AddAccountBalance(tx, req.AccountID, balanceDelta); err != nil {
-		return RepayResult{}, err
-	}
 	currency, err := s.AccountRepo.GetCurrency(tx, req.AccountID)
 	if err != nil {
 		return RepayResult{}, err
@@ -1094,18 +1086,68 @@ func (s *Service) RepayReceivable(ctx context.Context, receivableID int, req Rep
 	if currency != accounts.CurrencyIDR {
 		return RepayResult{}, fmt.Errorf("%w: a repayment must go to an IDR account", ErrInvalidEdit)
 	}
-	negative := new(big.Rat).Neg(amountRat).FloatString(2)
-	if _, err := s.ReceivableRepo.AddEntryTx(ctx, tx, rec.ID, adjID, receivables.KindRepayment, negative, description); err != nil {
-		return RepayResult{}, err
+
+	now := time.Now()
+	result := RepayResult{ReceivableID: rec.ID, Amount: amount}
+
+	if repayRat.Sign() > 0 {
+		repayAmount := repayRat.FloatString(2)
+		balanceDelta, ok := new(big.Float).SetPrec(256).SetString(repayAmount)
+		if !ok {
+			return RepayResult{}, fmt.Errorf("could not parse amount %q", repayAmount)
+		}
+		description := "Repayment from " + rec.Name
+		if note != "" {
+			description += " (" + note + ")"
+		}
+		adjID, err := s.Repository.InsertAdjustmentTx(tx, req.AccountID, adjType.ID, category.ID, repayAmount, description, now)
+		if err != nil {
+			return RepayResult{}, err
+		}
+		if err := s.AccountRepo.AddAccountBalance(tx, req.AccountID, balanceDelta); err != nil {
+			return RepayResult{}, err
+		}
+		negative := new(big.Rat).Neg(repayRat).FloatString(2)
+		if _, err := s.ReceivableRepo.AddEntryTx(ctx, tx, rec.ID, adjID, receivables.KindRepayment, negative, description); err != nil {
+			return RepayResult{}, err
+		}
+		result.TransactionID = adjID
 	}
+
+	if extraRat.Sign() > 0 {
+		extraAmount := extraRat.FloatString(2)
+		extraFloat, ok := new(big.Float).SetPrec(256).SetString(extraAmount)
+		if !ok {
+			return RepayResult{}, fmt.Errorf("could not parse amount %q", extraAmount)
+		}
+		description := "Extra payment from " + rec.Name
+		if note != "" {
+			description += " (" + note + ")"
+		}
+		income, err := s.Repository.CreateTransaction(tx, Transaction{
+			TradeDate:   now,
+			TypeID:      2, // Income
+			CategoryID:  category.ID,
+			AccountID:   req.AccountID,
+			Amount:      extraFloat,
+			Description: description,
+			Status:      "Confirmed",
+			Source:      "Manual",
+		})
+		if err != nil {
+			return RepayResult{}, fmt.Errorf("could not create income: %w", err)
+		}
+		if err := s.applyBalance(tx, income); err != nil {
+			return RepayResult{}, err
+		}
+		result.IncomeTransactionID = income.ID
+		result.IncomeAmount = extraAmount
+	}
+
 	if err := tx.Commit(); err != nil {
 		return RepayResult{}, fmt.Errorf("failed to commit repayment: %w", err)
 	}
 
-	return RepayResult{
-		ReceivableID:  rec.ID,
-		TransactionID: adjID,
-		Amount:        amount,
-		Outstanding:   new(big.Rat).Sub(outstandingRat, amountRat).FloatString(2),
-	}, nil
+	result.Outstanding = new(big.Rat).Sub(outstandingRat, repayRat).FloatString(2)
+	return result, nil
 }
