@@ -214,7 +214,11 @@
 
         <aside class="dash-side">
           <section class="card">
-            <h2>Expense Breakdown</h2>
+            <div class="nw-card-head">
+              <h2>Expense Breakdown</h2>
+              <a id="sheets-report-link" href="#" target="_blank" rel="noopener" hidden>Open sheet</a>
+              <button type="button" id="sheets-export-btn" class="btn">Export to Sheets</button>
+            </div>
             <div id="categories-grid"></div>
           </section>
           <section class="card">
@@ -1933,6 +1937,25 @@
         }
       } catch (err) {
         showToast((linkBtn ? "Could not link coupon: " : "") + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.removeAttribute("aria-busy");
+      }
+    });
+
+    document.addEventListener("click", async function (e) {
+      const btn = e.target.closest("#sheets-export-btn");
+      if (!btn) return;
+      btn.disabled = true;
+      btn.setAttribute("aria-busy", "true");
+      try {
+        const r = await postJSON("/reports/sheets/export", {});
+        const link = document.getElementById("sheets-report-link");
+        link.href = r.url;
+        link.hidden = false;
+        showToast((r.created ? "Expense report created: " : "Expense report updated: ") + r.rows + " expenses.", "success");
+      } catch (err) {
+        showToast("Could not export to Google Sheets: " + err.message);
       } finally {
         btn.disabled = false;
         btn.removeAttribute("aria-busy");

@@ -27,6 +27,7 @@ Read the "Start" files first and open "Also" only if needed. Paths are under `ap
 | Gmail auth / token | `gmail/auth.go` | `main.go` (`-authorize-owner`) | GMAIL_SETUP |
 | Sync progress / scan endpoint | `gmail/handlers.go`, `gmail/progress.go` | — | — |
 | Sync history / unhandled emails | `gmail/runlog.go`, `gmail/discover.go`, `synclog/` | `resources/SQL/gmail_sync_log.sql`, `dashboard.html` | GMAIL_SYNC_LOG |
+| Google Sheets expense report (Export to Sheets) | `reports/sheets.go`, `reports/layout.go` | `reports/repository.go`, `reports/handler.go`, `dashboard.html` | SHEETS_REPORT |
 | Schedule / Google Calendar | `schedule/service.go`, `schedule/overlap.go` | `schedule/google.go` (auth, fetch), `schedule/repository.go`, `dashboard/templates/schedule_*.html`, `resources/SQL/schedule.sql` | SCHEDULE |
 | Bucket list | `bucketlist/service.go` | `bucketlist/repository.go`, `dashboard.html`, `resources/SQL/bucket_list.sql` | BUCKET_LIST |
 | Dashboard page / fragment | `dashboard/handlers.go` | `dashboard/templates/<grid>.html`, `dashboard/*_view.go` | DASHBOARD |

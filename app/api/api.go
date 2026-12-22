@@ -19,6 +19,7 @@ import (
 	"drfin/app/owners"
 	"drfin/app/processedgmail"
 	"drfin/app/receivables"
+	"drfin/app/reports"
 	"drfin/app/schedule"
 	"drfin/app/shared/renderer"
 	"drfin/app/synclog"
@@ -130,6 +131,9 @@ func (apis *APIServer) Run() error {
 	// Initialize Schedule (Google Calendar import)
 	scheduleHandler := schedule.NewHandler(schedule.NewService(schedule.NewRepository(apis.db), ownersRepository), rend)
 
+	// Initialize Reports (Google Sheets expense report)
+	reportsHandler := reports.NewHandler(reports.NewService(reports.NewRepository(apis.db)))
+
 	dashboardHandler := dashboard.NewHandler(accountsService, transactionsService, categoryService, transactiontypesService, ownersRepository, categoryrulesService, rend)
 
 	// Register routes with specific methods (GET, POST, PUT, DELETE)
@@ -144,6 +148,7 @@ func (apis *APIServer) Run() error {
 	categoryrulesHandler.RegisterHandler(router)
 	scheduleHandler.RegisterHandler(router)
 	bucketlistHandler.RegisterHandler(router)
+	reportsHandler.RegisterHandler(router)
 	dashboardHandler.RegisterHandler(router)
 
 	// Serve static files via router

@@ -4,5 +4,6 @@ token.json
 resources/drfin-secret.json
 resources/stock-prices-url.txt
 resources/bond-calendar-id.txt
+resources/sheets-report-id.txt
 resources/sample_eml/*
 tokens/*
