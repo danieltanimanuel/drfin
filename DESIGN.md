@@ -112,7 +112,7 @@ Mobile first. Breakpoints: `--bp-sm 640px`, `--bp-md 768px`, `--bp-lg 1024px`, `
 - **≥1440px:** fixed sidebar 232px; content max-width 1440px; dashboard body is 3 columns (accounts 280px · transactions 1fr · side panels 320px).
 - **1024–1439px:** accounts 260px beside the transactions; breakdown and cash flow sit under the transactions in 2 columns (keeps the transaction table wide enough for its actions).
 - **768–1023px:** single content column: transactions, then accounts, then the side panels in 2 columns. Sidebar stays at the side.
-- **<768px:** sidebar becomes wrapped rows above the content (planned: a "Menu" button that opens the nav as a sheet). Side panels stack. Header actions wrap. The transaction table switches to stacked rows instead of scrolling sideways.
+- **<768px:** phone layout (`mobile.css`, §6 "Phone layout"): the sidebar is replaced by a bottom bar, and the dashboard page is split into tabs. The transaction table switches to stacked rows instead of scrolling sideways.
 
 ## 6. Components
 
@@ -198,6 +198,15 @@ Inline alert: `--radius-sm`, padding `--space-3`, 3px left border in the text co
 - Link: 40px high, padding `0 var(--space-3)`, `--radius-sm`, `--text-sm` 500, muted text. Hover `--color-surface-2`. Active (`.is-active` + `aria-current="page"`): `--color-primary-soft` bg, `--color-primary` text, weight 600.
 - Buttons styled as links (`button.sidebar-link`) keep native button semantics.
 
+### Phone layout (`mobile.css`, <768px)
+
+- `.m-only` shows on phones only, `.m-hide` everywhere else. Fixed edges add `env(safe-area-inset-*)` to their padding.
+- **Bottom bar (`.m-bar`):** 64px, surface bg, top border. Tabs are icon + `--text-xs` label, active = primary text + `aria-current`. Sync is the one primary button, in the centre, with the last sync time.
+- **Sync panel (`.m-sync-panel`):** directly above the tabs. Progress text + 6px bar while running, then a success or error alert. The page stays usable.
+- **Sorting card (`.sort-card`):** `--radius-lg`, `--shadow-md`, one expense at a time, category buttons 48px high in 2 columns, most used first.
+- **Transaction row:** name and amount on the first line, time/account and category badge on the second. The whole row opens a sheet with the categories and the row's own actions.
+- **Undo:** a category save shows a success toast with an "Undo" button.
+
 ### Month picker
 
 ‹ month ›: two icon buttons with `aria-label` and a labelled `<input type="month">` (visually hidden label "Month"). Grouped in one bordered control, 40px high.
@@ -221,7 +230,7 @@ HTMX classes (`htmx-request`, `hx-indicator`) are not used: the app does not use
 
 The JavaScript in `dashboard.html` finds elements by ID, class and `data-*` attribute. A restyle may add classes and wrappers but must keep these exactly:
 
-- **IDs:** `overview-grid`, `accounts-grid`, `receivables-grid`, `transactions-grid`, `categories-grid`, `cashflow-grid`, `all-transactions`, `modal-overlay`, `modal-content`, `month-prev`, `month-next`, `month-input`, `sync-gmail-btn`, `categorize-btn`, `add-account-btn`, `new-transaction-btn`, `last-sync`, `sync-owner-data`, `category-config-btn`, `category-rules-btn`, `sync-log-btn`, `asset-kpis`, `goals-grid`, `goal-form`, `asset-trend`, `asset-types`, `asset-allocation`, `asset-health`, `networth-alerts`, `networth-liquid`, `networth-debt`, `fx-rates`, `fx-sync-btn`, `asset-filters`, `asset-sort`, `asset-form`, `assets-grid`, `bond-schedule`, `bond-calendar-btn`, `bucket-kpis`, `bucket-filters`, `bucket-soon`, `bucket-saving`, `bucket-waiting`, `bucket-closed`, `bucket-closed-count`, `bucket-add-btn`, `bucket-form`, and every ID created inside popups (`txn-type`, `split-keep`, `to-asset-name`, `rules-preview-btn`, `rules-apply-btn`, `sync-cancel`, `synclog-close`, …).
+- **IDs:** `overview-grid`, `accounts-grid`, `receivables-grid`, `transactions-grid`, `categories-grid`, `cashflow-grid`, `all-transactions`, `modal-overlay`, `modal-content`, `month-prev`, `month-next`, `month-input`, `sync-gmail-btn`, `categorize-btn`, `add-account-btn`, `new-transaction-btn`, `last-sync`, `sync-owner-data`, `sort-card`, `m-owner`, `m-title`, `m-sync-btn`, `m-sync-last`, `m-sync-panel`, `m-more-btn`, `m-more`, `category-config-btn`, `category-rules-btn`, `sync-log-btn`, `asset-kpis`, `goals-grid`, `goal-form`, `asset-trend`, `asset-types`, `asset-allocation`, `asset-health`, `networth-alerts`, `networth-liquid`, `networth-debt`, `fx-rates`, `fx-sync-btn`, `asset-filters`, `asset-sort`, `asset-form`, `assets-grid`, `bond-schedule`, `bond-calendar-btn`, `bucket-kpis`, `bucket-filters`, `bucket-soon`, `bucket-saving`, `bucket-waiting`, `bucket-closed`, `bucket-closed-count`, `bucket-add-btn`, `bucket-form`, and every ID created inside popups (`txn-type`, `split-keep`, `to-asset-name`, `rules-preview-btn`, `rules-apply-btn`, `sync-cancel`, `synclog-close`, …).
 - **Hook classes:** `edit-btn`, `cancel-transaction-btn`, `split-btn`, `to-asset-btn`, `adjust-balance-btn`, `sell-asset-btn`, `coupon-btn`, `coupon-unlink-btn`, `bond-link-btn`, `goal-unlink-btn`, `goal-delete-btn`, `asset-undo-btn`, `receivable-repay-btn`, `receivable-entries-btn`, `entry-undo-btn`, `budget-btn`, `budget-select`, `category-tile`, `category-row`, `rule-row`, `rules-match`, `day-chip`, `uncat-status`, `sync-owner`, `bond-field`, `sidebar-link`, `is-active`.
 - **Data attributes:** `data-owner-id`, `data-month`, `data-view` on `<body>`; `data-id`, `data-day`, `data-key`, `data-account-owner`, `data-goal-id`, `data-asset-id`, `data-split-id`, `data-sell-id`, `data-repay-id`, `data-coupon-id`, `data-to-asset-id`, `data-bucket-id`, `data-bucket-edit`, `data-bucket-stage`, `data-bucket-filter`, `data-bucket-item`, `data-bucket-retry`, `data-owner`, `data-name`.
 - **Form field names** in every template and JS-built form.

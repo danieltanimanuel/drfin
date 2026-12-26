@@ -13,6 +13,7 @@
 | Recent Transactions | `recent-grid` | `/dashboard/recent` | `recent_grid.html` | `GetAllTransactions`, flattened (latest 8, cancelled excluded) |
 | All Transactions | `transactions-grid` | `/dashboard/transactions` | `transactions_grid.html` | `GetAllTransactions` |
 | Categorize popup | `modal-content` | `/dashboard/uncategorized` | `uncategorized_list.html` | `GetAllTransactions`, Expenses with category `Unknown`, all months; saves with `PATCH /transactions/{id}` |
+| Sorting card (phones) | `sort-card` | `/dashboard/sort-card` | `sort_card.html` | `GetAllTransactions`, Expenses with category `Unknown`, all months; saves with `PATCH /transactions/{id}` |
 | Add Account modal | `modal-content` | `/dashboard/accounts/new` | `account_create.html` | Static form |
 
 `/dashboard/pie` still exists but the dashboard no longer uses it.
@@ -23,7 +24,7 @@
 - Every fragment route above accepts `?owner=<id>`. The transaction edit form takes its owner from the transaction being edited, not from the URL.
 - Account groups are shared across owners. Overview blocks, month totals and breakdowns are per owner.
 
-Handlers are in `app/dashboard/handlers.go` (existing) and `app/dashboard/overview_handlers.go` (new fragments). Owner parsing and the shell view are in `app/dashboard/owner.go`. View models and pure builders are in `app/dashboard/overview_view.go`. Styles load in this order: `tokens.css` (design tokens, light and dark), `style.css`, `transaction-grid.css`, `base.css` (shared components), `dashboard.css`. Rules: `DESIGN.md`.
+Handlers are in `app/dashboard/handlers.go` (existing) and `app/dashboard/overview_handlers.go` (new fragments). Owner parsing and the shell view are in `app/dashboard/owner.go`. View models and pure builders are in `app/dashboard/overview_view.go`. Styles load in this order: `tokens.css` (design tokens, light and dark), `style.css`, `transaction-grid.css`, `base.css` (shared components), `dashboard.css`, `mobile.css` (phones only). Rules: `DESIGN.md`.
 
 ## Calculation rules
 
@@ -62,6 +63,15 @@ The Transactions card opens as a calendar; the List | Calendar switch sends `vie
 - Cell amounts are rounded for display (`rb` thousand, `jt` million; whole rupiah when the column is at least 640px wide). Month totals and the day detail are exact.
 - One day's transactions are shown below, by default the latest day. With a category filter, days and totals come from the matches.
 - Built by `useCalendar` in `app/dashboard/transactions_view.go`. Untested.
+
+## Phone layout
+
+Below 768px (`mobile.css`, `PHONE` in `dashboard.html`) a bottom bar replaces the sidebar. Rules: `DESIGN.md` §6.
+
+- The dashboard page is split by URL hash: `#tab-home` (sorting card, transactions), `#tab-accounts`, `#tab-reports` (summary, breakdown, cash flow). All fragments are still loaded.
+- Transactions open as a list with `days=latest7`: the 7 newest days that have transactions up to the end of the selected month, continuing into earlier months. "Show more" adds 7. Built by `buildLatestView`.
+- Sync starts at once for the selected owner, or for every owner in the All view. "New" marks rows with a higher id than the highest one before the sync.
+- The sync runs inside the browser's request, so closing the page or locking the phone can stop it.
 
 ## Category filter
 

@@ -32,6 +32,8 @@ type TransactionsView struct {
 	NewerDay string                              // only set when exactly one day is selected
 	OlderDay string
 
+	MoreDays int // latest-days list: next value for the "Show more" button, 0 = no older days
+
 	Calendar *CalendarView // nil = list view
 }
 
@@ -68,6 +70,10 @@ type CalendarAmountView struct {
 // valid key the latest day is selected, or every day when category is set. With
 // calendar, the month grid is added and only the newest selected day is kept.
 func buildTransactionsView(month time.Time, days []transactions.DailyTransactionsDTO, daysParam, category string, calendar bool) TransactionsView {
+	if n, ok := latestDays(daysParam); ok && category == "" && !calendar {
+		return buildLatestView(month, days, n)
+	}
+
 	prefix := month.Format("2006-01")
 	var inMonth []transactions.DailyTransactionsDTO
 	for _, d := range days {
@@ -127,6 +133,76 @@ func buildTransactionsView(month time.Time, days []transactions.DailyTransaction
 	if calendar {
 		view.useCalendar(month, time.Now(), inMonth)
 	}
+	return view
+}
+
+const latestDaysStep = 7
+
+// latestDays reads "latest<N>" (the phone list), N from 1 to 9999.
+func latestDays(daysParam string) (int, bool) {
+	v, found := strings.CutPrefix(daysParam, "latest")
+	if !found {
+		return 0, false
+	}
+	n, err := strconv.Atoi(v)
+	return n, err == nil && n > 0 && n < 10000
+}
+
+// buildLatestView keeps the n newest days that have transactions, up to the end of
+// `month`. It continues into earlier months, so the list is not empty on the 1st.
+func buildLatestView(month time.Time, days []transactions.DailyTransactionsDTO, n int) TransactionsView {
+	prefix := month.Format("2006-01")
+	var upTo, inMonth []transactions.DailyTransactionsDTO
+	for _, d := range days {
+		key := d.Date.Format("2006-01")
+		if key <= prefix {
+			upTo = append(upTo, d)
+		}
+		if key == prefix {
+			inMonth = append(inMonth, d)
+		}
+	}
+	view := TransactionsView{Categories: categoryOptions(inMonth, "")}
+	if len(upTo) > n {
+		upTo = upTo[:n]
+		view.MoreDays = n + latestDaysStep
+	}
+	view.Selected = upTo
+	return view
+}
+
+// SortCardView is the phone card that categorizes one Unknown expense at a time.
+type SortCardView struct {
+	Pending    []transactions.TransactionDTO // newest first
+	Categories []string                      // most used on expenses first
+	MaxID      int                           // highest transaction id, to spot rows added by a sync
+}
+
+// buildSortCard collects the Unknown expenses of every month. The query behind
+// days already leaves cancelled rows out.
+func buildSortCard(days []transactions.DailyTransactionsDTO, names []string) SortCardView {
+	var view SortCardView
+	used := make(map[string]int)
+	for _, d := range days {
+		for _, t := range d.Transactions {
+			view.MaxID = max(view.MaxID, t.ID)
+			if t.Type.Name != "Expense" {
+				continue
+			}
+			used[t.Category.Name]++
+			if t.Category.Name == "Unknown" {
+				view.Pending = append(view.Pending, t)
+			}
+		}
+	}
+	for _, name := range names {
+		if name != "Unknown" {
+			view.Categories = append(view.Categories, name)
+		}
+	}
+	sort.SliceStable(view.Categories, func(i, j int) bool {
+		return used[view.Categories[i]] > used[view.Categories[j]]
+	})
 	return view
 }
 

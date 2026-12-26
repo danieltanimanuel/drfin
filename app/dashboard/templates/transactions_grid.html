@@ -53,10 +53,10 @@
   {{range .Selected}}
     <div class="day-section">
       <div class="day-header">
-        <span class="day-date">{{formatDate .Date }}</span>
+        <span class="day-date"><span class="m-hide">{{formatDate .Date }}</span><span class="m-only">{{dayLabel .Date}}</span></span>
         <div class="day-totals">
-          <span class="day-income">+ Rp. {{formatNumber .IncomeTotal}}</span>
-          <span class="day-expense">− Rp. {{formatNumber .ExpenseTotal}}</span>
+          <span class="day-income{{if eq (formatNumber .IncomeTotal) "0,00"}} is-zero{{end}}">+ <span class="m-hide">Rp. </span>{{formatAmount .IncomeTotal}}</span>
+          <span class="day-expense{{if eq (formatNumber .ExpenseTotal) "0,00"}} is-zero{{end}}">− <span class="m-hide">Rp. </span>{{formatAmount .ExpenseTotal}}</span>
         </div>
       </div>
 
@@ -84,19 +84,20 @@
                     {{end}}">{{.Type.Name}}</span>
                   {{if eq .Status "Cancelled"}}<span class="status-badge status-cancelled">Cancelled</span>{{end}}
                   {{if and (ne .Type.Name "Transfer") (ne .Type.Name "Adjustment")}}
-                    <span class="category-badge {{if eq .Category.Name "Unknown"}}category-unknown{{else}}category-known{{end}}">{{.Category.Name}}</span>
+                    <span class="category-badge {{if eq .Category.Name "Unknown"}}category-unknown{{else}}category-known{{end}}">{{if and (eq .Category.Name "Unknown") (ne .Status "Cancelled")}}<span class="m-hide">Unknown</span><span class="m-only">Add category</span>{{else}}{{.Category.Name}}{{end}}</span>
                   {{end}}
                 </div>
-                <div class="cell-sub">{{if .OwnerName}}{{.OwnerName}} · {{end}}{{.Account.Name}}{{if .AccountDest}} → {{.AccountDest.Name}}{{end}}{{if .AssetName}} · Asset: {{.AssetName}}{{end}}</div>
+                <div class="cell-sub">{{with .TradeDate.Format "15:04"}}{{if ne . "00:00"}}<span class="m-only">{{.}} · </span>{{end}}{{end}}{{if .OwnerName}}{{.OwnerName}} · {{end}}{{.Account.Name}}{{if .AccountDest}} → {{.AccountDest.Name}}{{end}}{{if .AssetName}} · Asset: {{.AssetName}}{{end}}</div>
               </td>
 
               <td class="text-right amount-col {{if eq .Type.Name "Expense"}}expense{{else if eq .Type.Name "Income"}}income{{else}}transfer{{end}}">
-                {{if eq .Type.Name "Income"}}+ {{else if eq .Type.Name "Expense"}}− {{end}}{{if ne .Currency "IDR"}}{{.Currency}} {{end}}{{formatNumber .Amount}}
+                {{if eq .Type.Name "Income"}}+ {{else if eq .Type.Name "Expense"}}− {{end}}{{if ne .Currency "IDR"}}{{.Currency}} {{end}}{{formatAmount .Amount}}
                 {{if .DestAmount}}<div class="cell-sub">→ {{.DestCurrency}} {{formatNumber .DestAmount}}</div>{{end}}
               </td>
 
               <td class="txn-actions">
                 {{if ne .Status "Cancelled"}}
+                  <button type="button" class="m-only txn-open" data-id="{{.ID}}"{{if and (ne .Type.Name "Transfer") (ne .Type.Name "Adjustment")}} data-category="{{.Category.Name}}"{{end}} aria-label="Open {{.Description}}"></button>
                   <button type="button" class="edit-btn btn btn-sm btn-ghost" data-id="{{.ID}}">Edit</button>
                   {{if and (eq .Type.Name "Expense") (eq .Currency "IDR")}}
                     <button
@@ -128,3 +129,4 @@
     <div class="empty-state">No transactions in this month{{if .Category}} for this category{{end}}.</div>
   {{end}}
 </div>
+{{if .MoreDays}}<button type="button" class="btn show-more" data-more-days="{{.MoreDays}}">Show more</button>{{end}}
