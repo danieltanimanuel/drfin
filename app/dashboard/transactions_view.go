@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"math/big"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,9 +24,18 @@ type CategoryOptionView struct {
 	Count int
 }
 
+type AccountOptionView struct {
+	ID    int
+	Label string // account name, with the owner's name in the All view
+	Count int
+}
+
 type TransactionsView struct {
 	Category   string               // active category filter, "" = all
 	Categories []CategoryOptionView // categories used in the month, by name
+
+	AccountID int                 // active account filter, 0 = all
+	Accounts  []AccountOptionView // accounts used in the month, in the order given
 
 	Chips    []DayChipView                       // days of the month that have transactions, newest first
 	Selected []transactions.DailyTransactionsDTO // days to show, newest first
@@ -67,13 +77,11 @@ type CalendarAmountView struct {
 
 // buildTransactionsView keeps the days of `month`, then selects the days listed
 // in daysParam ("2026-11-30,2026-11-29"). Unknown keys are ignored; with no
-// valid key the latest day is selected, or every day when category is set. With
+// valid key the latest day is selected, or every day when a filter is set. With
 // calendar, the month grid is added and only the newest selected day is kept.
-func buildTransactionsView(month time.Time, days []transactions.DailyTransactionsDTO, daysParam, category string, calendar bool) TransactionsView {
-	if n, ok := latestDays(daysParam); ok && category == "" && !calendar {
-		return buildLatestView(month, days, n)
-	}
-
+// accountList holds the accounts that can be filtered on; an accountID outside it
+// is ignored.
+func buildTransactionsView(month time.Time, days []transactions.DailyTransactionsDTO, daysParam, category string, accountID int, accountList []AccountOptionView, calendar bool) TransactionsView {
 	prefix := month.Format("2006-01")
 	var inMonth []transactions.DailyTransactionsDTO
 	for _, d := range days {
@@ -82,9 +90,30 @@ func buildTransactionsView(month time.Time, days []transactions.DailyTransaction
 		}
 	}
 
-	view := TransactionsView{Category: category, Categories: categoryOptions(inMonth, category)}
+	if !slices.ContainsFunc(accountList, func(a AccountOptionView) bool { return a.ID == accountID }) {
+		accountID = 0
+	}
+	if n, ok := latestDays(daysParam); ok && category == "" && accountID == 0 && !calendar {
+		return buildLatestView(month, days, accountList, n)
+	}
+
+	// Each dropdown counts what the other filter leaves.
+	byAccount, byCategory := inMonth, inMonth
+	if accountID != 0 {
+		byAccount = filterDays(inMonth, func(t transactions.TransactionDTO) bool { return usesAccount(t, accountID) })
+	}
 	if category != "" {
-		inMonth = filterByCategory(inMonth, category)
+		inCategory := func(t transactions.TransactionDTO) bool { return hasCategory(t) && t.Category.Name == category }
+		byCategory = filterDays(inMonth, inCategory)
+		inMonth = filterDays(byAccount, inCategory)
+	} else {
+		inMonth = byAccount
+	}
+	view := TransactionsView{
+		Category:   category,
+		Categories: categoryOptions(byAccount, category),
+		AccountID:  accountID,
+		Accounts:   accountOptions(byCategory, accountList, accountID),
 	}
 
 	wanted := make(map[string]bool)
@@ -99,7 +128,7 @@ func buildTransactionsView(month time.Time, days []transactions.DailyTransaction
 	}
 	if len(view.Selected) == 0 && len(inMonth) > 0 {
 		view.Selected = inMonth[:1]
-		if category != "" {
+		if category != "" || accountID != 0 {
 			view.Selected = inMonth
 		}
 	}
@@ -150,7 +179,7 @@ func latestDays(daysParam string) (int, bool) {
 
 // buildLatestView keeps the n newest days that have transactions, up to the end of
 // `month`. It continues into earlier months, so the list is not empty on the 1st.
-func buildLatestView(month time.Time, days []transactions.DailyTransactionsDTO, n int) TransactionsView {
+func buildLatestView(month time.Time, days []transactions.DailyTransactionsDTO, accountList []AccountOptionView, n int) TransactionsView {
 	prefix := month.Format("2006-01")
 	var upTo, inMonth []transactions.DailyTransactionsDTO
 	for _, d := range days {
@@ -162,7 +191,7 @@ func buildLatestView(month time.Time, days []transactions.DailyTransactionsDTO, 
 			inMonth = append(inMonth, d)
 		}
 	}
-	view := TransactionsView{Categories: categoryOptions(inMonth, "")}
+	view := TransactionsView{Categories: categoryOptions(inMonth, ""), Accounts: accountOptions(inMonth, accountList, 0)}
 	if len(upTo) > n {
 		upTo = upTo[:n]
 		view.MoreDays = n + latestDaysStep
@@ -207,7 +236,7 @@ func buildSortCard(days []transactions.DailyTransactionsDTO, names []string) Sor
 }
 
 // useCalendar switches the view to the calendar, which shows one day at a time:
-// the newest selected day. days must already match the active category filter.
+// the newest selected day. days must already match the active filters.
 func (v *TransactionsView) useCalendar(month, now time.Time, days []transactions.DailyTransactionsDTO) {
 	if len(v.Selected) > 1 {
 		v.Selected = v.Selected[:1]
@@ -322,15 +351,40 @@ func categoryOptions(days []transactions.DailyTransactionsDTO, active string) []
 	return options
 }
 
-// filterByCategory keeps the matching transactions and recomputes the day
-// totals from them. Days without a match are dropped.
-func filterByCategory(days []transactions.DailyTransactionsDTO, category string) []transactions.DailyTransactionsDTO {
+// usesAccount reports whether the transaction is on the account. The destination
+// counts only for a Transfer: other types may store one that balances ignore.
+func usesAccount(t transactions.TransactionDTO, id int) bool {
+	return t.Account.ID == id || (t.Type.Name == "Transfer" && t.AccountDest != nil && t.AccountDest.ID == id)
+}
+
+// accountOptions counts the transactions of each listed account and drops the
+// unused ones. The active filter is always kept, like in categoryOptions.
+func accountOptions(days []transactions.DailyTransactionsDTO, list []AccountOptionView, active int) []AccountOptionView {
+	var options []AccountOptionView
+	for _, a := range list {
+		for _, d := range days {
+			for _, t := range d.Transactions {
+				if usesAccount(t, a.ID) {
+					a.Count++
+				}
+			}
+		}
+		if a.Count > 0 || a.ID == active {
+			options = append(options, a)
+		}
+	}
+	return options
+}
+
+// filterDays keeps the matching transactions and recomputes the day totals from
+// them. Days without a match are dropped.
+func filterDays(days []transactions.DailyTransactionsDTO, match func(transactions.TransactionDTO) bool) []transactions.DailyTransactionsDTO {
 	var out []transactions.DailyTransactionsDTO
 	for _, d := range days {
 		var kept []transactions.TransactionDTO
 		income, expense := new(big.Rat), new(big.Rat)
 		for _, t := range d.Transactions {
-			if !hasCategory(t) || t.Category.Name != category {
+			if !match(t) {
 				continue
 			}
 			kept = append(kept, t)

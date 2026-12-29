@@ -77,6 +77,15 @@ Below 768px (`mobile.css`, `PHONE` in `dashboard.html`) a bottom bar replaces th
 
 The Transactions list has a category dropdown (`/dashboard/transactions?category=<name>`). It filters the selected month only, shows all matching days by default (list view), recomputes the day totals from the matches and hides Transfers and Adjustments. Other sections are not filtered. Untested.
 
+## Account filter
+
+Clicking an account name in the Accounts card, or the Account dropdown, filters the Transactions list (`/dashboard/transactions?account=<id>`); clicking the name again clears it. It combines with the category filter and stays on when the month or view changes; a page reload clears it.
+
+- Transfers match on either side and show `−` when the money leaves the account, `+` when it arrives (a transfer between currencies shows the received amount).
+- Income, Expense and Net cover the matches only. They still leave out Transfers and non-IDR amounts, so Net is not the change in balance.
+- The dropdown lists accounts used in the month, closed ones included, with the owner's name in the All view. An id outside the selected owner's accounts is ignored.
+- Built by `buildTransactionsView`. Untested.
+
 ## Categories popup
 
 Sidebar → Config → Categories (`GET /dashboard/category-config`; add/rename go to `POST /categories`, `PUT /categories/{id}`). `Unknown` cannot be renamed; the popup has no delete. Untested.

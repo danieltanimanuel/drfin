@@ -1,3 +1,12 @@
+<div class="txn-filters">
+{{if .Accounts}}
+<label class="category-filter">Account
+  <select id="account-filter">
+    <option value="">All accounts</option>
+    {{range .Accounts}}<option value="{{.ID}}"{{if eq .ID $.AccountID}} selected{{end}}>{{.Label}} ({{.Count}})</option>{{end}}
+  </select>
+</label>
+{{end}}
 {{if .Categories}}
 <label class="category-filter">Category
   <select id="category-filter">
@@ -6,6 +15,7 @@
   </select>
 </label>
 {{end}}
+</div>
 {{with .Calendar}}
 <dl class="cal-totals">
   <div><dt>Income</dt><dd class="income">+ {{formatNumber .Income}}</dd></div>
@@ -87,12 +97,19 @@
                     <span class="category-badge {{if eq .Category.Name "Unknown"}}category-unknown{{else}}category-known{{end}}">{{if and (eq .Category.Name "Unknown") (ne .Status "Cancelled")}}<span class="m-hide">Unknown</span><span class="m-only">Add category</span>{{else}}{{.Category.Name}}{{end}}</span>
                   {{end}}
                 </div>
-                <div class="cell-sub">{{with .TradeDate.Format "15:04"}}{{if ne . "00:00"}}<span class="m-only">{{.}} · </span>{{end}}{{end}}{{if .OwnerName}}{{.OwnerName}} · {{end}}{{.Account.Name}}{{if .AccountDest}} → {{.AccountDest.Name}}{{end}}{{if .AssetName}} · Asset: {{.AssetName}}{{end}}</div>
+                <div class="cell-sub">{{with .TradeDate.Format "15:04"}}{{if ne . "00:00"}}<span class="m-only">{{.}} · </span>{{end}}{{end}}{{if .OwnerName}}{{.OwnerName}} · {{end}}{{.Account.Name}}{{if .AccountDest}} → {{if .DestOwnerName}}{{.DestOwnerName}} · {{end}}{{.AccountDest.Name}}{{end}}{{if .AssetName}} · Asset: {{.AssetName}}{{end}}</div>
               </td>
 
               <td class="text-right amount-col {{if eq .Type.Name "Expense"}}expense{{else if eq .Type.Name "Income"}}income{{else}}transfer{{end}}">
-                {{if eq .Type.Name "Income"}}+ {{else if eq .Type.Name "Expense"}}− {{end}}{{if ne .Currency "IDR"}}{{.Currency}} {{end}}{{formatAmount .Amount}}
+                {{$out := and $.AccountID (eq .Type.Name "Transfer") (eq .Account.ID $.AccountID)}}
+                {{$in := and $.AccountID (eq .Type.Name "Transfer") (ne .Account.ID $.AccountID)}}
+                {{if and $in .DestAmount}}
+                + {{if ne .DestCurrency "IDR"}}{{.DestCurrency}} {{end}}{{formatAmount .DestAmount}}
+                <div class="cell-sub">from {{.Currency}} {{formatNumber .Amount}}</div>
+                {{else}}
+                {{if or $in (eq .Type.Name "Income")}}+ {{else if or $out (eq .Type.Name "Expense")}}− {{end}}{{if ne .Currency "IDR"}}{{.Currency}} {{end}}{{formatAmount .Amount}}
                 {{if .DestAmount}}<div class="cell-sub">→ {{.DestCurrency}} {{formatNumber .DestAmount}}</div>{{end}}
+                {{end}}
               </td>
 
               <td class="txn-actions">
@@ -126,7 +143,7 @@
 
     </div>
   {{else}}
-    <div class="empty-state">No transactions in this month{{if .Category}} for this category{{end}}.</div>
+    <div class="empty-state">No transactions in this month{{if or .Category .AccountID}} for this filter{{end}}.</div>
   {{end}}
 </div>
 {{if .MoreDays}}<button type="button" class="btn show-more" data-more-days="{{.MoreDays}}">Show more</button>{{end}}

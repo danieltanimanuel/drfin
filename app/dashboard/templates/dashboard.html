@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="/static/style.css" />
   <link rel="stylesheet" href="/static/transaction-grid.css" />
   <link rel="stylesheet" href="/static/base.css" />
-  <link rel="stylesheet" href="/static/dashboard.css" />
+  <link rel="stylesheet" href="/static/dashboard.css?v=2" />
   <link rel="stylesheet" href="/static/mobile.css" />
   <script src="https://unpkg.com/htmx.org@1.9.10"></script>
 </head>
@@ -279,6 +279,7 @@
     let selectedDays = null; // null = server default (latest day)
     let selectedCategory = ""; // "" = all categories
     const PHONE = window.matchMedia("(max-width: 767px)"); // same breakpoint as mobile.css
+    let selectedAccount = ""; // account id, "" = all accounts
     let txnView = "calendar"; // "calendar" or "list"
     let latestDays = 7; // phone list: how many recent days to show
     let accountOwner = null; // All view: owner whose accounts are shown (null = server default)
@@ -327,6 +328,19 @@
       if (el.dataset.request !== request) return; // a newer request for this section is on its way
       el.innerHTML = html;
       el.removeAttribute("aria-busy");
+      if (id === "accounts-grid") markSelectedAccount();
+    }
+
+    function markSelectedAccount() {
+      document.querySelectorAll("#accounts-grid [data-account-filter]").forEach(b =>
+        b.setAttribute("aria-pressed", String(b.dataset.accountFilter === selectedAccount)));
+    }
+
+    function setAccountFilter(id) {
+      selectedAccount = id;
+      selectedDays = null;
+      markSelectedAccount();
+      return loadTransactions();
     }
 
     document.addEventListener("click", function (e) {
@@ -374,8 +388,9 @@
     async function loadTransactions() {
       const params = new URLSearchParams();
       if (selectedDays) params.set("days", selectedDays.join(","));
-      else if (PHONE.matches && txnView === "list" && !selectedCategory) params.set("days", "latest" + latestDays);
+      else if (PHONE.matches && txnView === "list" && !selectedCategory && !selectedAccount) params.set("days", "latest" + latestDays);
       if (selectedCategory) params.set("category", selectedCategory);
+      if (selectedAccount) params.set("account", selectedAccount);
       params.set("view", txnView);
       const query = params.toString();
       const url = "/dashboard/transactions" + (query ? "?" + query : "");
@@ -435,6 +450,26 @@
       document.querySelectorAll("[data-txn-view]").forEach(b =>
         b.setAttribute("aria-pressed", String(b.dataset.txnView === txnView)));
     }
+
+    document.addEventListener("change", function (e) {
+      if (e.target.id === "account-filter") setAccountFilter(e.target.value);
+    });
+
+    // Account name in the Accounts card: click = only its transactions, click again = all.
+    document.addEventListener("click", async function (e) {
+      const btn = e.target.closest("#accounts-grid [data-account-filter]");
+      if (!btn) return;
+      const id = btn.dataset.accountFilter;
+      await setAccountFilter(id === selectedAccount ? "" : id);
+      if (PHONE.matches) { // the list is on another tab
+        if (selectedAccount) location.hash = "tab-home";
+        return;
+      }
+      // On narrow screens the list is not beside the accounts: bring it into view.
+      const list = document.getElementById("all-transactions");
+      const l = list.getBoundingClientRect(), b = btn.getBoundingClientRect();
+      if (selectedAccount && (l.bottom < b.top || l.top > b.bottom)) list.scrollIntoView({ block: "start" });
+    });
 
     document.addEventListener("click", function (e) {
       const btn = e.target.closest("[data-txn-view]");
