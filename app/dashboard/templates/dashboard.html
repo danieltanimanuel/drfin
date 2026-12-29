@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="/static/style.css" />
   <link rel="stylesheet" href="/static/transaction-grid.css" />
   <link rel="stylesheet" href="/static/base.css" />
-  <link rel="stylesheet" href="/static/dashboard.css?v=2" />
+  <link rel="stylesheet" href="/static/dashboard.css?v=3" />
   <link rel="stylesheet" href="/static/mobile.css" />
   <script src="https://unpkg.com/htmx.org@1.9.10"></script>
 </head>
@@ -232,6 +232,10 @@
             <div id="categories-grid"></div>
           </section>
           <section class="card">
+            <h2>Savings</h2>
+            <div id="savings-grid"></div>
+          </section>
+          <section class="card">
             <h2>Income vs Expenses</h2>
             <div id="cashflow-grid"></div>
           </section>
@@ -402,6 +406,7 @@
     async function loadMonthGrids() {
       await Promise.all([
         loadFragment("/dashboard/overview", "overview-grid"),
+        loadFragment("/dashboard/savings", "savings-grid"),
         loadFragment("/dashboard/cashflow", "cashflow-grid"),
         loadFragment("/dashboard/categories", "categories-grid"),
         loadTransactions()

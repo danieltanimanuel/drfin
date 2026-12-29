@@ -52,6 +52,16 @@
 .group-saving  { --g: var(--group-saving); }
 .group-other   { --g: var(--group-other); }
 
+/* Savings */
+.sv-list { list-style: none; margin: 0; padding: 0; font-size: var(--text-sm); }
+.sv-list li { padding: var(--space-3) 0; border-bottom: 1px solid var(--color-border); }
+.sv-list li:first-child { padding-top: 0; }
+.sv-line { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; column-gap: var(--space-3); }
+.sv-label { font-weight: 600; }
+.sv-rate { font-size: var(--text-lg); font-weight: 700; font-variant-numeric: tabular-nums; }
+.sv-muted { color: var(--color-text-muted); font-weight: 400; }
+.sv-note { margin: var(--space-3) 0 0; font-size: var(--text-xs); color: var(--color-text-muted); }
+
 /* Income vs expenses */
 .cf-legend { display: flex; gap: var(--space-4); font-size: var(--text-xs); color: var(--color-text-muted); margin-bottom: var(--space-2); }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: var(--radius-full); margin-right: 6px; }
@@ -77,6 +87,8 @@
 .cf-table th, .cf-table td { border: 0; border-bottom: 1px solid var(--color-border); padding: var(--space-1) var(--space-2); }
 .cf-table th { color: var(--color-text-muted); font-weight: 500; text-transform: uppercase; letter-spacing: .04em; }
 .cf-table tbody tr:last-child td { border-bottom: 0; }
+.cf-table .cf-main td { border-bottom: 0; padding-bottom: 0; }
+.cf-table .cf-main td:first-child { white-space: nowrap; }
 .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .table-scroll { overflow-x: auto; }
 

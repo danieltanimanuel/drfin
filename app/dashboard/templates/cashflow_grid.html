@@ -20,10 +20,15 @@
     </thead>
     <tbody>
       {{range .Months}}
-        <tr>
+        <tr class="cf-main">
           <td>{{.FullLabel}}</td>
           <td class="num pos">Rp. {{formatNumber .Income}}</td>
           <td class="num neg">Rp. {{formatNumber .Expense}}</td>
+        </tr>
+        <tr>
+          <td>Saved</td>
+          <td class="num {{if .SavedNeg}}neg{{else}}pos{{end}}">{{if .SavedNeg}}−{{else}}+{{end}} Rp. {{formatNumber .Saved}}</td>
+          <td class="num">{{if .Rate}}{{.Rate}}% of income{{else}}–{{end}}</td>
         </tr>
       {{end}}
     </tbody>

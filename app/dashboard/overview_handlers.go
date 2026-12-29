@@ -53,6 +53,53 @@ func (h *Handler) OverviewGrid(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// SavingsGrid renders the amount saved and the savings rate, with and without the
+// estimated bonus, for the selected month, the last 3 months and the year to date.
+func (h *Handler) SavingsGrid(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	ownerID, ok := ownerFromRequest(w, r)
+	if !ok {
+		return
+	}
+	month, ok := monthFromRequest(w, r)
+	if !ok {
+		return
+	}
+
+	// Earlier months are loaded too: the usual salary of the first month needs them.
+	first := savingsStart(month).AddDate(0, 1-usualSalaryMonths, 0)
+	var months []savingsMonth
+	for start := first; !start.After(month); start = start.AddDate(0, 1, 0) {
+		_, end := monthRange(start)
+		end = time.Date(end.Year(), end.Month(), end.Day(), 23, 59, 59, 0, end.Location())
+		incomeAggs, err := h.transactionService.GetIncomeCategoryAggregates(ctx, start, end, ownerID)
+		if err != nil {
+			log.Printf("Error loading savings income for %s: %v", start.Format("2006-01"), err)
+			http.Error(w, "failed to load savings", http.StatusInternalServerError)
+			return
+		}
+		expenseAggs, err := h.transactionService.GetExpenseCategoryAggregates(ctx, start, end, ownerID)
+		if err != nil {
+			log.Printf("Error loading savings expenses for %s: %v", start.Format("2006-01"), err)
+			http.Error(w, "failed to load savings", http.StatusInternalServerError)
+			return
+		}
+		months = append(months, savingsMonth{
+			Start:   start,
+			Income:  sumAggregates(incomeAggs),
+			Salary:  salaryIncome(incomeAggs),
+			Expense: sumAggregates(expenseAggs),
+		})
+	}
+
+	err := h.renderer.Render(w, "dashboard/templates/", "savings_grid.html", buildSavings(months, month, time.Now()))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
 // CashflowGrid renders income vs expenses for the last cashflowMonths months.
 func (h *Handler) CashflowGrid(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)

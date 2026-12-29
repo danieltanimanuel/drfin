@@ -9,6 +9,7 @@
 | Financial Overview | `overview-grid` | `/dashboard/overview` | `overview_grid.html` | Month Income/Expense aggregates + `GetAllAccounts` |
 | My Accounts | `accounts-grid` | `/dashboard/accounts` | `accounts_grid.html` | `GetOpenAccounts`, grouped by account group |
 | Income vs Expenses (6 months) | `cashflow-grid` | `/dashboard/cashflow` | `cashflow_grid.html` | Income/Expense aggregates, one pair of queries per month |
+| Savings | `savings-grid` | `/dashboard/savings` | `savings_grid.html` | Income/Expense aggregates per month, for the selected month, last 3 months and year to date |
 | Expense Breakdown | `categories-grid` | `/dashboard/categories?from=&to=` | `categories_grid.html` | `GetExpenseCategoryAggregates` |
 | Recent Transactions | `recent-grid` | `/dashboard/recent` | `recent_grid.html` | `GetAllTransactions`, flattened (latest 8, cancelled excluded) |
 | All Transactions | `transactions-grid` | `/dashboard/transactions` | `transactions_grid.html` | `GetAllTransactions` |
@@ -32,6 +33,9 @@ Handlers are in `app/dashboard/handlers.go` (existing) and `app/dashboard/overvi
 - Net cash flow = Income − Expense.
 - The month's expense total equals the sum of the breakdown rows for the same date range.
 - Sums use `big.Rat` built from 2-decimal strings (`moneyRat`). `big.Float` is used only to hand values to `formatNumber` for display. Percentages and bar heights are display-only.
+- Savings rate = (Income − Expense) ÷ Income, from the period's totals (not an average of monthly rates). No income shows "–".
+- The bonus is an estimate, because it is paid together with the salary. Usual salary = median monthly Income in category `Salary` over 6 months ending with that month (at least 3 with a salary). A month more than 25% above it counts the excess as bonus (`estimateBonus` in `overview_view.go`). "Rate without bonus" takes it out of Income; all expenses stay in.
+- The estimate is wrong when two salaries land in one month or a raise is above 25% (until it is the median). It is less reliable in the All view, where owners' salaries are added together. The first 2 salary months get no estimate.
 - "This month" uses the server's local time zone.
 - The Overview always shows the current month. The breakdown's date filter affects only the breakdown.
 

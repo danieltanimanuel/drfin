@@ -64,6 +64,7 @@ func (h *Handler) RegisterHandler(router *mux.Router) {
 	router.HandleFunc("/dashboard/accounts/new", h.AccountCreateForm).Methods("GET")
 	router.HandleFunc("/dashboard/overview", h.OverviewGrid)
 	router.HandleFunc("/dashboard/cashflow", h.CashflowGrid)
+	router.HandleFunc("/dashboard/savings", h.SavingsGrid)
 	router.HandleFunc("/dashboard/pie", h.PieGrid)
 	router.HandleFunc("/dashboard/categories", h.GetExpenseCategoryAggregates)
 	router.HandleFunc("/dashboard/categories/{id}/budget", h.SetCategoryBudget).Methods("PUT")

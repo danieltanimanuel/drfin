@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"math"
 	"math/big"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -97,6 +98,29 @@ type CashflowMonthView struct {
 	Expense    *big.Float
 	IncomePct  float64 // bar height, 0-100, relative to the largest value shown
 	ExpensePct float64
+	Saved      *big.Float // absolute value of income minus expenses, see SavedNeg
+	SavedNeg   bool
+	Rate       string // saved / income, "" without income
+}
+
+type SavingsView struct {
+	UsualSalary *big.Float // of the selected month, nil when there is too little history
+	Periods     []SavingsPeriodView
+}
+
+// SavingsPeriodView is one period of the Savings card. The rates are "" when
+// there is no income to compare with.
+type SavingsPeriodView struct {
+	Label         string
+	SoFar         bool // the period includes today, so its bills may be incomplete
+	Income        *big.Float
+	Expense       *big.Float
+	Saved         *big.Float // absolute value, see SavedNeg
+	SavedNeg      bool
+	Rate          string
+	HasBonus      bool
+	Bonus         *big.Float // estimated, see estimateBonus
+	RateLessBonus string     // the bonus is left out of income, all expenses stay in
 }
 
 type CategoryBreakdownView struct {
@@ -160,6 +184,20 @@ type monthTotal struct {
 	Expense *big.Rat
 }
 
+const (
+	salaryCategory    = "Salary" // seeded in populate_table.sql
+	usualSalaryMonths = 6        // months the usual salary is taken from, the month itself included
+	minSalaryMonths   = 3        // fewer months with a salary give no estimate
+)
+
+// savingsMonth is the exact totals of one month. Salary is part of Income.
+type savingsMonth struct {
+	Start   time.Time
+	Income  *big.Rat
+	Salary  *big.Rat
+	Expense *big.Rat
+}
+
 // ----------------------
 // Money helpers
 // ----------------------
@@ -188,6 +226,27 @@ func sumAggregates(aggs []transactions.CategoryAggregate) *big.Rat {
 		total.Add(total, moneyRat(a.TotalAmount))
 	}
 	return total
+}
+
+func salaryIncome(aggs []transactions.CategoryAggregate) *big.Rat {
+	total := new(big.Rat)
+	for _, a := range aggs {
+		if a.CategoryName == salaryCategory {
+			total.Add(total, moneyRat(a.TotalAmount))
+		}
+	}
+	return total
+}
+
+// savingsRate returns (income - expense) / income as a percentage with one
+// decimal, or "" when there is no income.
+func savingsRate(income, expense *big.Rat) string {
+	if income.Sign() <= 0 {
+		return ""
+	}
+	rate := new(big.Rat).Sub(income, expense)
+	rate.Quo(rate, income).Mul(rate, big.NewRat(100, 1))
+	return strings.Replace(rate.FloatString(1), "-", "\u2212", 1)
 }
 
 // monthRange returns the first and last day of the month containing t.
@@ -405,6 +464,94 @@ func barPct(v, max *big.Rat) float64 {
 	return p
 }
 
+// savingsStart returns the first month the Savings card adds up: January, or
+// earlier when the last 3 months reach into the year before.
+func savingsStart(month time.Time) time.Time {
+	start := month.AddDate(0, -2, 0)
+	if january := time.Date(month.Year(), 1, 1, 0, 0, 0, 0, month.Location()); january.Before(start) {
+		return january
+	}
+	return start
+}
+
+// usualSalary returns the median salary of the last usualSalaryMonths months in
+// months, skipping months without one. An even count takes the lower of the two
+// middle values, so a bonus never raises it. It is nil with too little history.
+func usualSalary(months []savingsMonth) *big.Rat {
+	if len(months) > usualSalaryMonths {
+		months = months[len(months)-usualSalaryMonths:]
+	}
+	var paid []*big.Rat
+	for _, m := range months {
+		if m.Salary.Sign() > 0 {
+			paid = append(paid, m.Salary)
+		}
+	}
+	if len(paid) < minSalaryMonths {
+		return nil
+	}
+	slices.SortFunc(paid, func(a, b *big.Rat) int { return a.Cmp(b) })
+	return paid[(len(paid)-1)/2]
+}
+
+// estimateBonus returns the bonus inside a month's salary, which is paid as one
+// amount: everything above the usual salary, once the salary is more than 25%
+// above it. Smaller differences are a raise or overtime, not a bonus.
+func estimateBonus(salary, usual *big.Rat) *big.Rat {
+	if usual == nil || salary.Cmp(new(big.Rat).Mul(usual, big.NewRat(5, 4))) <= 0 {
+		return new(big.Rat)
+	}
+	return new(big.Rat).Sub(salary, usual)
+}
+
+// buildSavings expects consecutive months ending with the selected month.
+func buildSavings(months []savingsMonth, month, now time.Time) SavingsView {
+	bonuses := make([]*big.Rat, len(months))
+	var view SavingsView
+	for i, m := range months {
+		usual := usualSalary(months[:i+1])
+		bonuses[i] = estimateBonus(m.Salary, usual)
+		if usual != nil && i == len(months)-1 {
+			view.UsualSalary = ratFloat(usual)
+		}
+	}
+
+	january := time.Date(month.Year(), 1, 1, 0, 0, 0, 0, month.Location())
+	current := now.Year() == month.Year() && now.Month() == month.Month()
+	for _, p := range []struct {
+		label string
+		from  time.Time
+	}{
+		{month.Format("January 2006"), month},
+		{"Last 3 months", month.AddDate(0, -2, 0)},
+		{"Year to " + month.Format("Jan 2006"), january},
+	} {
+		income, expense, bonus := new(big.Rat), new(big.Rat), new(big.Rat)
+		for i, m := range months {
+			if m.Start.Before(p.from) {
+				continue
+			}
+			income.Add(income, m.Income)
+			expense.Add(expense, m.Expense)
+			bonus.Add(bonus, bonuses[i])
+		}
+		saved := new(big.Rat).Sub(income, expense)
+		view.Periods = append(view.Periods, SavingsPeriodView{
+			Label:         p.label,
+			SoFar:         current,
+			Income:        ratFloat(income),
+			Expense:       ratFloat(expense),
+			Saved:         ratFloat(new(big.Rat).Abs(saved)),
+			SavedNeg:      saved.Sign() < 0,
+			Rate:          savingsRate(income, expense),
+			HasBonus:      bonus.Sign() > 0,
+			Bonus:         ratFloat(bonus),
+			RateLessBonus: savingsRate(new(big.Rat).Sub(income, bonus), expense),
+		})
+	}
+	return view
+}
+
 func buildCashflow(months []monthTotal) CashflowView {
 	max := new(big.Rat)
 	for _, m := range months {
@@ -417,6 +564,7 @@ func buildCashflow(months []monthTotal) CashflowView {
 	}
 	view := CashflowView{Months: make([]CashflowMonthView, 0, len(months))}
 	for _, m := range months {
+		saved := new(big.Rat).Sub(m.Income, m.Expense)
 		view.Months = append(view.Months, CashflowMonthView{
 			Label:      m.Start.Format("Jan"),
 			FullLabel:  m.Start.Format("Jan 2006"),
@@ -424,6 +572,9 @@ func buildCashflow(months []monthTotal) CashflowView {
 			Expense:    ratFloat(m.Expense),
 			IncomePct:  barPct(m.Income, max),
 			ExpensePct: barPct(m.Expense, max),
+			Saved:      ratFloat(new(big.Rat).Abs(saved)),
+			SavedNeg:   saved.Sign() < 0,
+			Rate:       savingsRate(m.Income, m.Expense),
 		})
 	}
 	return view

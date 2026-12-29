@@ -1,0 +1,35 @@
+<ul class="sv-list">
+  {{range .Periods}}
+    <li>
+      <div class="sv-line">
+        <span class="sv-label">{{.Label}}{{if .SoFar}} <span class="sv-muted">so far</span>{{end}}</span>
+        <strong class="sv-rate {{if .SavedNeg}}neg{{else if .Rate}}pos{{end}}">{{if .Rate}}{{.Rate}}%{{else}}–{{end}}</strong>
+      </div>
+      <div class="sv-line">
+        <span>Saved</span>
+        <span class="num {{if .SavedNeg}}neg{{else}}pos{{end}}">{{if .SavedNeg}}−{{else}}+{{end}} Rp. {{formatNumber .Saved}}</span>
+      </div>
+      <div class="sv-line sv-muted">
+        <span>Income</span>
+        <span class="num">Rp. {{formatNumber .Income}}</span>
+      </div>
+      <div class="sv-line sv-muted">
+        <span>Expenses</span>
+        <span class="num">Rp. {{formatNumber .Expense}}</span>
+      </div>
+      {{if .HasBonus}}
+        <div class="sv-line sv-muted">
+          <span>Estimated bonus</span>
+          <span class="num">Rp. {{formatNumber .Bonus}}</span>
+        </div>
+        <div class="sv-line">
+          <span>Rate without bonus</span>
+          <strong class="num">{{if .RateLessBonus}}{{.RateLessBonus}}%{{else}}–{{end}}</strong>
+        </div>
+      {{else if $.UsualSalary}}
+        <div class="sv-muted">No bonus detected</div>
+      {{end}}
+    </li>
+  {{end}}
+</ul>
+<p class="sv-note">{{if .UsualSalary}}Bonus = salary above your usual Rp. {{formatNumber .UsualSalary}}, when it is more than 25% higher.{{else}}A bonus can be estimated after 3 months with Salary income.{{end}}</p>
