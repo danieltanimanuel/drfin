@@ -2,7 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="drfin" />
   <title>{{if .IsAssets}}Assets{{else if .IsSchedule}}Schedule{{else if .IsBucket}}Bucket list{{else}}Dashboard{{end}} · {{.SelectedName}}</title>
   <link rel="preload" href="/static/fonts/fira-sans-400.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/static/tokens.css" />
@@ -10,6 +13,7 @@
   <link rel="stylesheet" href="/static/transaction-grid.css" />
   <link rel="stylesheet" href="/static/base.css" />
   <link rel="stylesheet" href="/static/dashboard.css" />
+  <link rel="stylesheet" href="/static/mobile.css" />
   <script src="https://unpkg.com/htmx.org@1.9.10"></script>
 </head>
 <body data-owner-id="{{if not .IsAll}}{{.SelectedOwnerID}}{{end}}" data-month="{{.SelectedMonth}}" data-view="{{if .IsAssets}}assets{{else if .IsSchedule}}schedule{{else if .IsBucket}}bucket{{end}}">
@@ -40,10 +44,14 @@
      <div class="dash">
       <header class="dash-header">
         <div>
-          <h1>drfin</h1>
+          <h1><span class="m-hide">drfin</span><span class="m-only" id="m-title">{{if .IsAssets}}Assets{{else if .IsSchedule}}Schedule{{else if .IsBucket}}Bucket list{{end}}</span></h1>
           <div id="last-sync" class="last-sync" aria-live="polite"></div>
           <p class="muted">{{.SelectedName}}</p>
         </div>
+        <select id="m-owner" class="m-only" aria-label="Owner">
+          <option value="/dashboard?{{if $.IsAssets}}view=assets&{{else if $.IsSchedule}}view=schedule&{{else if $.IsBucket}}view=bucket&{{end}}"{{if .IsAll}} selected{{end}}>All owners</option>
+          {{range .Owners}}<option value="/dashboard?{{if $.IsAssets}}view=assets&{{else if $.IsSchedule}}view=schedule&{{else if $.IsBucket}}view=bucket&{{end}}owner={{.ID}}"{{if eq .ID $.SelectedOwnerID}} selected{{end}}>{{.DisplayName}}</option>{{end}}
+        </select>
         <div class="month-picker" aria-label="Month"{{if or .IsAssets .IsSchedule .IsBucket}} hidden{{end}}>
           <button type="button" id="month-prev" class="btn" aria-label="Previous month">‹</button>
           <label for="month-input" class="sr-only">Month</label>
@@ -66,7 +74,7 @@
         {{if and (not .IsAll) (not .IsAssets) (not .IsSchedule) (not .IsBucket)}}
           <nav class="quick-actions" aria-label="Quick actions">
             <button type="button" id="add-account-btn" class="btn">+ Add Account</button>
-            <button type="button" id="new-transaction-btn" class="btn btn-primary">+ New Transaction</button>
+            <button type="button" id="new-transaction-btn" class="btn btn-primary" aria-label="New transaction">+<span class="m-hide">New Transaction</span></button>
           </nav>
         {{end}}
       </header>
@@ -193,6 +201,8 @@
       {{else}}
       <section id="overview-grid" aria-label="Month summary"></section>
 
+      <section id="sort-card" class="m-only" aria-label="Expenses without a category"></section>
+
       <div class="dash-body">
         <aside class="dash-accounts card" aria-label="Accounts">
           <h2>Accounts</h2>
@@ -230,6 +240,29 @@
       {{end}}
     </div>
     </div>
+    <nav class="m-bar m-only" aria-label="Main">
+      <div id="m-sync-panel" class="m-sync-panel" role="status" hidden></div>
+      <div class="m-tabs">
+        <a href="/dashboard{{if not .IsAll}}?owner={{.SelectedOwnerID}}{{end}}#tab-home" class="m-tab" data-m-tab="home"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>Home</a>
+        <a href="/dashboard{{if not .IsAll}}?owner={{.SelectedOwnerID}}{{end}}#tab-accounts" class="m-tab" data-m-tab="accounts"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7H5a2 2 0 0 1 0-4h13v4"/><path d="M3 5v14a2 2 0 0 0 2 2h15V7"/><path d="M16 14h.01"/></svg>Accounts</a>
+        <button type="button" id="m-sync-btn" class="m-sync"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg><span>Sync</span><small id="m-sync-last"></small></button>
+        <a href="/dashboard?view=assets{{if not .IsAll}}&owner={{.SelectedOwnerID}}{{end}}" class="m-tab{{if .IsAssets}} is-active{{end}}"{{if .IsAssets}} aria-current="page"{{end}}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>Assets</a>
+        <button type="button" id="m-more-btn" class="m-tab{{if or .IsSchedule .IsBucket}} is-active{{end}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></svg>More</button>
+      </div>
+    </nav>
+    <template id="m-more">
+      <div class="m-more">
+        <div class="m-sheet-head"><h2>More</h2><button type="button" class="btn btn-ghost sheet-close" aria-label="Close" onclick="closeModal()">×</button></div>
+        <a href="/dashboard{{if not .IsAll}}?owner={{.SelectedOwnerID}}{{end}}#tab-reports" class="sidebar-link" data-m-tab="reports">Month summary and breakdown</a>
+        <a href="/dashboard?view=schedule{{if not .IsAll}}&owner={{.SelectedOwnerID}}{{end}}" class="sidebar-link">Schedule</a>
+        <a href="/dashboard?view=bucket{{if not .IsAll}}&owner={{.SelectedOwnerID}}{{end}}" class="sidebar-link">Bucket list</a>
+        <span class="sidebar-label">Config</span>
+        <button type="button" class="sidebar-link" data-m-open="category-config-btn">Categories</button>
+        <button type="button" class="sidebar-link" data-m-open="account-config-btn">Accounts</button>
+        <button type="button" class="sidebar-link" data-m-open="category-rules-btn">Category rules</button>
+        <button type="button" class="sidebar-link" data-m-open="sync-log-btn">Sync log</button>
+      </div>
+    </template>
     <div id="modal-overlay" class="modal-overlay" style="display:none;">
       <div class="modal" role="dialog" aria-modal="true" aria-label="Dialog">
         <div id="modal-content"></div>
@@ -245,7 +278,9 @@
     let currentMonth = document.body.dataset.month;
     let selectedDays = null; // null = server default (latest day)
     let selectedCategory = ""; // "" = all categories
+    const PHONE = window.matchMedia("(max-width: 767px)"); // same breakpoint as mobile.css
     let txnView = "calendar"; // "calendar" or "list"
+    let latestDays = 7; // phone list: how many recent days to show
     let accountOwner = null; // All view: owner whose accounts are shown (null = server default)
 
     function withOwner(url) {
@@ -280,14 +315,18 @@
       const el = document.getElementById(id);
       if (!el.innerHTML.trim()) el.innerHTML = SKELETON_HTML;
       el.setAttribute("aria-busy", "true");
+      const request = String(Number(el.dataset.request || 0) + 1);
+      el.dataset.request = request;
+      let html;
       try {
         const res = await fetch(withOwner(url));      // <- was fetch(url)
-        el.innerHTML = res.ok ? await res.text() : sectionErrorHTML(url, id);
+        html = res.ok ? await res.text() : sectionErrorHTML(url, id);
       } catch (err) {
-        el.innerHTML = sectionErrorHTML(url, id);
-      } finally {
-        el.removeAttribute("aria-busy");
+        html = sectionErrorHTML(url, id);
       }
+      if (el.dataset.request !== request) return; // a newer request for this section is on its way
+      el.innerHTML = html;
+      el.removeAttribute("aria-busy");
     }
 
     document.addEventListener("click", function (e) {
@@ -296,7 +335,8 @@
     });
 
     // Toasts replace alert() (DESIGN.md §6). Errors stay until dismissed; others fade after 5 s.
-    function showToast(message, kind) {
+    // action: optional { label, run } button. Returns the toast element.
+    function showToast(message, kind, action) {
       kind = kind || "error";
       let region = document.getElementById("toast-region");
       if (!region) {
@@ -316,19 +356,31 @@
       close.setAttribute("aria-label", "Dismiss");
       close.textContent = "×";
       close.addEventListener("click", () => toast.remove());
-      toast.append(text, close);
+      toast.append(text);
+      if (action) {
+        const act = document.createElement("button");
+        act.type = "button";
+        act.className = "btn btn-ghost toast-action";
+        act.textContent = action.label;
+        act.addEventListener("click", () => { toast.remove(); action.run(); });
+        toast.append(act);
+      }
+      toast.append(close);
       region.appendChild(toast);
       if (kind !== "error") setTimeout(() => toast.remove(), 5000);
+      return toast;
     }
 
     async function loadTransactions() {
       const params = new URLSearchParams();
       if (selectedDays) params.set("days", selectedDays.join(","));
+      else if (PHONE.matches && txnView === "list" && !selectedCategory) params.set("days", "latest" + latestDays);
       if (selectedCategory) params.set("category", selectedCategory);
       params.set("view", txnView);
       const query = params.toString();
       const url = "/dashboard/transactions" + (query ? "?" + query : "");
       await loadFragment(url, "transactions-grid");
+      markNewRows();
     }
 
     // Everything that depends on the selected month.
@@ -344,16 +396,16 @@
     async function loadGrids() {
       await Promise.all([
         loadFragment(accountsUrl(), "accounts-grid"),
+        PHONE.matches ? loadSortCard() : null,
         loadMonthGrids()
       ]);
     }
-
-    if (!IS_ASSETS && !IS_SCHEDULE && !IS_BUCKET) loadGrids();
 
     function setMonth(m) {
       if (!m) return;
       currentMonth = m;
       selectedDays = null;
+      latestDays = 7;
       document.getElementById("month-input").value = m;
       const u = new URL(location.href);
       u.searchParams.set("month", m);
@@ -378,12 +430,17 @@
       loadTransactions();
     });
 
+    function setTxnView(view) {
+      txnView = view;
+      document.querySelectorAll("[data-txn-view]").forEach(b =>
+        b.setAttribute("aria-pressed", String(b.dataset.txnView === txnView)));
+    }
+
     document.addEventListener("click", function (e) {
       const btn = e.target.closest("[data-txn-view]");
       if (!btn || btn.dataset.txnView === txnView) return;
-      txnView = btn.dataset.txnView;
-      document.querySelectorAll("[data-txn-view]").forEach(b =>
-        b.setAttribute("aria-pressed", String(b.dataset.txnView === txnView)));
+      setTxnView(btn.dataset.txnView);
+      if (PHONE.matches) selectedDays = null; // the phone list has no day pager
       loadTransactions();
     });
 
@@ -1327,7 +1384,7 @@
 
     const syncOwnerList = Array.from(document.querySelectorAll("#sync-owner-data [data-id]"))
       .map(el => ({ id: parseInt(el.dataset.id, 10), name: el.dataset.name }));
-    const syncState = { ids: [], rows: [], results: {}, index: 0, running: false, httpError: "" };
+    const syncState = { ids: [], rows: [], results: {}, index: 0, running: false, inline: false, httpError: "" };
 
     async function loadLastSync() {
       const el = document.getElementById("last-sync");
@@ -1400,6 +1457,11 @@
     async function startSync() {
       const ids = Array.from(document.querySelectorAll(".sync-owner:checked")).map(c => parseInt(c.value, 10));
       if (!ids.length) return;
+      syncState.inline = false;
+      await runSync(ids);
+    }
+
+    async function runSync(ids) {
       Object.assign(syncState, { ids, rows: [], results: {}, index: 0, running: true, httpError: "" });
       renderSyncProgress();
       pollSyncStatus();
@@ -1422,6 +1484,7 @@
       if (firstBad >= 0) syncState.index = firstBad;
       renderSyncProgress();
       loadLastSync();
+      loadLastRun();
     }
 
     function syncRowFor(id) {
@@ -1442,20 +1505,25 @@
       renderSyncProgress();
     }
 
+    const SYNC_PHASES = {
+      queued: "Waiting", listing: "Searching Gmail…", fetching: "Reading emails from Gmail…",
+      processing: "Processing emails…", discovering: "Looking for unhandled emails…", done: "Done", failed: "Stopped with an error"
+    };
+
+    function syncPercent(p) {
+      if (p.phase === "done" || p.phase === "discovering") return 100;
+      return p.total > 0 ? Math.round(((p.fetched + p.checked) / (2 * p.total)) * 100) : 0;
+    }
+
     function renderSyncProgress() {
+      if (syncState.inline) { renderSyncPanel(); return; }
       const ids = syncState.ids;
       const id = ids[syncState.index];
       const p = syncRowFor(id);
       const errText = syncErrorText(id);
       const anyError = !!syncState.httpError || ids.some(i => syncErrorText(i));
 
-      const labels = {
-        queued: "Waiting", listing: "Searching Gmail…", fetching: "Reading emails from Gmail…",
-        processing: "Processing emails…", discovering: "Looking for unhandled emails…", done: "Done", failed: "Stopped with an error"
-      };
-      let pct = 0;
-      if (p.phase === "done" || p.phase === "discovering") pct = 100;
-      else if (p.total > 0) pct = Math.round(((p.fetched + p.checked) / (2 * p.total)) * 100);
+      const pct = syncPercent(p);
 
       const title = syncState.running ? "Syncing Gmail…" : (anyError ? "Sync finished with errors" : "Sync finished");
 
@@ -1468,7 +1536,7 @@
         + (ids.length > 1 ? '<button type="button" class="btn" id="sync-next" aria-label="Next owner">›</button>' : '')
         + '</div>';
 
-      html += '<div class="sync-phase">' + esc(labels[p.phase] || p.phase) + '</div>'
+      html += '<div class="sync-phase">' + esc(SYNC_PHASES[p.phase] || p.phase) + '</div>'
         + '<div class="sync-bar"><div class="sync-bar-fill' + (p.phase === "failed" ? ' is-failed' : '') + '" style="width:' + pct + '%"></div></div>'
         + '<div class="sync-counts">'
         + '<div>Read from Gmail: ' + p.fetched + ' / ' + p.total + '</div>'
@@ -2893,6 +2961,297 @@
       }
     });
 
+
+    // =====================================================
+    // Phone layout (styles: mobile.css). Tabs, sorting card, transaction sheet, one-tap sync
+    // =====================================================
+    const M_TITLES = { home: "", accounts: "Accounts", reports: "Summary" };
+    const IS_HOME_PAGE = !IS_ASSETS && !IS_SCHEDULE && !IS_BUCKET;
+
+    function applyTab() {
+      if (!IS_HOME_PAGE) return;
+      const name = location.hash.replace("#tab-", "");
+      const tab = name in M_TITLES ? name : "home";
+      document.body.dataset.tab = tab;
+      document.getElementById("m-title").textContent = M_TITLES[tab];
+      document.querySelectorAll(".m-bar .m-tab").forEach(a => {
+        const on = a.dataset.mTab === tab || (tab === "reports" && a.id === "m-more-btn");
+        a.classList.toggle("is-active", on);
+        if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+      });
+    }
+
+    window.addEventListener("hashchange", function () {
+      applyTab();
+      window.scrollTo(0, 0);
+    });
+
+    document.getElementById("m-owner").addEventListener("change", function (e) {
+      location.href = e.target.value + location.hash;
+    });
+
+    function openSheet(node) {
+      categoryToast?.remove(); // it would cover the sheet
+      document.getElementById("modal-content").replaceChildren(node);
+      document.getElementById("modal-overlay").style.display = "flex";
+    }
+
+    document.addEventListener("click", function (e) {
+      const tab = e.target.closest("[data-m-tab]");
+      if (tab && IS_HOME_PAGE) { // same page: switch without a reload
+        e.preventDefault();
+        closeModal();
+        location.hash = "tab-" + tab.dataset.mTab;
+        return;
+      }
+      if (e.target.closest("#m-more-btn")) {
+        openSheet(document.getElementById("m-more").content.cloneNode(true));
+        return;
+      }
+      const open = e.target.closest("[data-m-open]");
+      if (open) { // the config popups are opened by the sidebar buttons, hidden on phones
+        closeModal();
+        document.getElementById(open.dataset.mOpen).click();
+        return;
+      }
+      const more = e.target.closest("[data-more-days]");
+      if (more) {
+        latestDays = Number(more.dataset.moreDays);
+        loadTransactions();
+      }
+    });
+
+    // Saves the category only; the server leaves amounts and balances alone.
+    async function patchCategory(id, category) {
+      try {
+        const res = await fetch("/transactions/" + encodeURIComponent(id), {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ category })
+        });
+        return res.ok;
+      } catch (err) {
+        return false;
+      }
+    }
+
+    function refreshCategoryViews(withCard) {
+      loadTransactions();
+      loadFragment("/dashboard/categories", "categories-grid");
+      if (withCard) loadSortCard();
+    }
+
+    let categoryToast = null;
+
+    async function changeCategory(id, name, category, previous) {
+      if (!await patchCategory(id, category)) {
+        showToast("Could not save the category of " + name + ".");
+        return false;
+      }
+      categoryToast?.remove();
+      categoryToast = showToast(name + " saved as " + category, "success", {
+        label: "Undo",
+        run: async function () {
+          if (!await patchCategory(id, previous)) showToast("Could not undo. " + name + " is still " + category + ".");
+          refreshCategoryViews(true);
+        }
+      });
+      return true;
+    }
+
+    // Sorting card: one uncategorized expense at a time. Skipped ones go to the end.
+    const skippedIds = [];
+
+    async function loadSortCard() {
+      await loadFragment("/dashboard/sort-card", "sort-card");
+      skippedIds.forEach(id => {
+        const item = document.querySelector('#sort-items [data-id="' + id + '"]');
+        if (item) item.parentElement.appendChild(item);
+      });
+      showSortItem();
+    }
+
+    function showSortItem() {
+      const items = document.querySelectorAll("#sort-items .sort-item");
+      items.forEach((item, i) => { item.hidden = i > 0; });
+      const count = document.getElementById("sort-count");
+      if (count) count.textContent = items.length;
+      const skip = document.getElementById("sort-skip");
+      if (skip) skip.hidden = items.length < 2;
+    }
+
+    document.addEventListener("click", async function (e) {
+      const item = document.querySelector("#sort-items .sort-item");
+      if (e.target.id === "sort-skip" && item) {
+        const seen = skippedIds.indexOf(item.dataset.id);
+        if (seen >= 0) skippedIds.splice(seen, 1);
+        skippedIds.push(item.dataset.id);
+        item.parentElement.appendChild(item);
+        showSortItem();
+      } else if (e.target.id === "sort-all") {
+        const all = document.querySelector(".sort-card").classList.toggle("show-all");
+        e.target.setAttribute("aria-expanded", String(all));
+        e.target.textContent = all ? "Fewer categories" : "All categories";
+      } else if (e.target.classList.contains("sort-pick") && item) {
+        const picks = document.querySelectorAll(".sort-pick, #sort-skip");
+        picks.forEach(b => { b.disabled = true; }); // a double tap must not reach the next expense
+        const saved = await changeCategory(item.dataset.id, item.dataset.name, e.target.dataset.category, "Unknown");
+        picks.forEach(b => { b.disabled = false; });
+        if (!saved) return;
+        item.remove();
+        showSortItem();
+        refreshCategoryViews(!document.querySelector("#sort-items .sort-item"));
+      }
+    });
+
+    // Transaction sheet: the row's own Edit / Split / Cancel buttons plus the categories.
+    document.addEventListener("click", async function (e) {
+      const opener = e.target.closest(".txn-open");
+      if (opener) {
+        const row = opener.closest("tr");
+        const sheet = document.createElement("div");
+        sheet.className = "txn-sheet";
+        sheet.innerHTML = '<div class="m-sheet-head"><h2></h2><button type="button" class="btn btn-ghost sheet-close" aria-label="Close" onclick="closeModal()">×</button></div>'
+          + '<p class="muted"></p><div class="sheet-amount"></div><div class="cat-pick-grid" role="group" aria-label="Category"></div><div class="sheet-actions"></div>';
+        const name = row.querySelector(".cell-main").textContent;
+        sheet.querySelector("h2").textContent = name;
+        sheet.querySelector("p").textContent = row.querySelector(".cell-sub").textContent;
+        const amount = sheet.querySelector(".sheet-amount");
+        amount.className = "sheet-amount " + ["expense", "income"].filter(c => row.querySelector(".amount-col").classList.contains(c)).join(" ");
+        amount.innerHTML = row.querySelector(".amount-col").innerHTML; // server-rendered, already escaped
+
+        const grid = sheet.querySelector(".cat-pick-grid");
+        const names = document.getElementById("sheet-categories");
+        if ("category" in opener.dataset && names) {
+          grid.append(names.content.cloneNode(true));
+          grid.querySelectorAll(".sheet-pick").forEach(b => {
+            b.dataset.id = opener.dataset.id;
+            b.dataset.name = name;
+            b.dataset.previous = opener.dataset.category;
+            b.setAttribute("aria-pressed", String(b.dataset.category === opener.dataset.category));
+          });
+        } else {
+          grid.remove();
+        }
+
+        row.querySelectorAll(".txn-actions button:not(.txn-open)").forEach(b => {
+          const copy = b.cloneNode(true);
+          copy.classList.remove("btn-sm", "btn-ghost");
+          if (copy.classList.contains("cancel-transaction-btn")) {
+            copy.classList.add("btn-danger");
+            copy.textContent = "Cancel entry";
+          }
+          sheet.querySelector(".sheet-actions").append(copy);
+        });
+        openSheet(sheet);
+        return;
+      }
+
+      const pick = e.target.closest(".sheet-pick");
+      if (!pick) return;
+      const { id, name, category, previous } = pick.dataset;
+      if (category === previous) { closeModal(); return; }
+      pick.parentElement.querySelectorAll("button").forEach(b => { b.disabled = true; });
+      const saved = await changeCategory(id, name, category, previous);
+      if (saved) {
+        if (pick.isConnected) closeModal();
+        refreshCategoryViews(true);
+      } else {
+        pick.parentElement?.querySelectorAll("button").forEach(b => { b.disabled = false; });
+      }
+    });
+
+    // One-tap sync: the selected owner, or everyone in the All view. Progress shows above the tabs.
+    let newAfterId = null; // rows with a higher id came from the last sync
+
+    function markNewRows() {
+      if (newAfterId === null) return;
+      document.querySelectorAll('#transactions-grid tr[id^="txn-"]').forEach(row => {
+        if (Number(row.id.slice(4)) <= newAfterId) return;
+        const badge = document.createElement("span");
+        badge.className = "badge-new m-only";
+        badge.textContent = "New";
+        row.querySelector(".cell-meta").prepend(badge);
+      });
+    }
+
+    async function quickSync() {
+      if (syncState.running) return;
+      const btn = document.getElementById("m-sync-btn");
+      const maxId = document.getElementById("sort-data")?.dataset.maxId;
+      btn.disabled = true;
+      syncState.inline = true;
+      await runSync(OWNER_ID ? [parseInt(OWNER_ID, 10)] : syncOwnerList.map(o => o.id));
+      btn.disabled = false;
+      if (IS_HOME_PAGE && syncState.rows.some(r => r.imported > 0)) {
+        if (maxId !== undefined) newAfterId = Number(maxId);
+        latestDays = 7;
+        reloadDashboardSections();
+      }
+    }
+
+    function renderSyncPanel() {
+      const panel = document.getElementById("m-sync-panel");
+      panel.hidden = false;
+      if (syncState.running) {
+        const rows = syncState.ids.map(syncRowFor);
+        const now = rows.find(p => !["done", "failed", "queued"].includes(p.phase)) || rows.find(p => p.phase === "queued") || rows[0];
+        const pct = Math.round(rows.reduce((sum, p) => sum + syncPercent(p), 0) / rows.length);
+        panel.innerHTML = '<div class="m-sync-text">' + (rows.length > 1 ? esc(now.name) + ": " : "")
+          + esc(SYNC_PHASES[now.phase] || now.phase) + (now.total ? " " + Math.min(now.phase === "fetching" ? now.fetched : now.checked, now.total) + " of " + now.total : "") + '</div>'
+          + '<div class="sync-bar"><div class="sync-bar-fill" style="width:' + pct + '%"></div></div>';
+        return;
+      }
+      const failed = !!syncState.httpError || syncState.ids.some(id => syncErrorText(id));
+      const imported = syncState.rows.reduce((sum, p) => sum + p.imported, 0);
+      const found = imported ? imported + " new transaction" + (imported === 1 ? "" : "s") : "No new transactions";
+      panel.innerHTML = '<div class="alert alert-' + (failed ? "error" : "success") + '"><span>'
+        + (failed ? "Sync stopped with an error." + (imported ? " " + found + "." : "") : found) + '</span>'
+        + (failed ? '<button type="button" id="m-sync-details" class="btn">Details</button>' : '')
+        + '<button type="button" id="m-sync-dismiss" class="btn btn-ghost" aria-label="Dismiss">×</button></div>';
+    }
+
+    async function loadLastRun() {
+      const el = document.getElementById("m-sync-last");
+      try {
+        const res = await fetch("/scan-email/runs" + (OWNER_ID ? "?owner=" + encodeURIComponent(OWNER_ID) : ""));
+        const run = res.ok ? (await res.json() || [])[0] : null;
+        if (!run) { el.textContent = ""; return; }
+        const at = new Date(run.finished_at || run.started_at);
+        const day = d => d.toLocaleDateString("en-GB", { timeZone: "Asia/Jakarta", day: "numeric", month: "short" });
+        el.textContent = "Last " + (day(at) === day(new Date())
+          ? at.toLocaleTimeString("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" })
+          : day(at));
+      } catch (err) {
+        el.textContent = "";
+      }
+    }
+
+    document.addEventListener("click", function (e) {
+      if (e.target.closest("#m-sync-btn")) {
+        quickSync();
+      } else if (e.target.id === "m-sync-dismiss") {
+        document.getElementById("m-sync-panel").hidden = true;
+      } else if (e.target.id === "m-sync-details") {
+        document.getElementById("m-sync-panel").hidden = true;
+        syncState.inline = false;
+        renderSyncProgress();
+        document.getElementById("modal-overlay").style.display = "flex";
+      }
+    });
+
+    // Rotating or resizing across the breakpoint switches between the phone list and the desktop calendar.
+    PHONE.addEventListener("change", function () {
+      setTxnView(PHONE.matches ? "list" : "calendar");
+      if (!IS_HOME_PAGE) return;
+      selectedDays = null;
+      loadTransactions();
+      if (PHONE.matches) loadSortCard();
+    });
+
+    applyTab();
+
+    if (PHONE.matches) setTxnView("list");
     if (IS_BUCKET) {
       loadBucketList();
     } else if (IS_ASSETS) {
@@ -2900,9 +3259,11 @@
     } else if (IS_SCHEDULE) {
       loadSchedule();
     } else {
+      loadGrids();
       loadReceivables();
     }
     loadLastSync();
+    if (PHONE.matches) loadLastRun();
   </script>
 </body>
 </html>

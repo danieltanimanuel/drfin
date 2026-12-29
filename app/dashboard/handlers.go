@@ -69,6 +69,7 @@ func (h *Handler) RegisterHandler(router *mux.Router) {
 	router.HandleFunc("/dashboard/categories/{id}/budget", h.SetCategoryBudget).Methods("PUT")
 	router.HandleFunc("/dashboard/transactions", h.TransactionsGrid)
 	router.HandleFunc("/dashboard/uncategorized", h.UncategorizedList).Methods("GET")
+	router.HandleFunc("/dashboard/sort-card", h.SortCard).Methods("GET")
 	router.HandleFunc("/dashboard/category-config", h.CategoryConfig).Methods("GET")
 	router.HandleFunc("/dashboard/account-config", h.AccountConfig).Methods("GET")
 	router.HandleFunc("/dashboard/account-config/form", h.AccountConfigForm).Methods("GET")
@@ -277,6 +278,43 @@ func (h *Handler) UncategorizedList(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.renderer.Render(w, "dashboard/templates/", "uncategorized_list.html", data); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
+// SortCard renders the phone card for expenses still at category "Unknown", across all months.
+func (h *Handler) SortCard(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	ownerID, ok := ownerFromRequest(w, r)
+	if !ok {
+		return
+	}
+
+	days, err := h.transactionService.GetAllTransactions(ctx, ownerID)
+	if err != nil {
+		http.Error(w, "failed to load transactions", http.StatusInternalServerError)
+		return
+	}
+	if ownerID == nil {
+		if err := h.labelOwners(days); err != nil {
+			http.Error(w, "failed to load owners", http.StatusInternalServerError)
+			return
+		}
+	}
+
+	all, err := h.categoryService.GetAllCategories()
+	if err != nil {
+		http.Error(w, "failed to load categories", http.StatusInternalServerError)
+		return
+	}
+	names := make([]string, 0, len(all))
+	for _, c := range all {
+		names = append(names, c.Name)
+	}
+
+	if err := h.renderer.Render(w, "dashboard/templates/", "sort_card.html", buildSortCard(days, names)); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
 }

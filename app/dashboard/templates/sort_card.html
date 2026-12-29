@@ -1,0 +1,27 @@
+<div id="sort-data" data-max-id="{{.MaxID}}"></div>
+{{if .Pending}}
+<div class="sort-card">
+  <div class="sort-head">
+    <h2><span id="sort-count">{{len .Pending}}</span> without a category</h2>
+    <button type="button" id="sort-skip" class="btn btn-ghost">Skip</button>
+  </div>
+  <div id="sort-items">
+    {{range $i, $t := .Pending}}
+      <div class="sort-item" data-id="{{.ID}}" data-name="{{.Description}}"{{if $i}} hidden{{end}}>
+        <div class="sort-main">
+          <span class="sort-name">{{.Description}}</span>
+          <span class="sort-amount expense">− {{if ne .Currency "IDR"}}{{.Currency}} {{end}}{{formatAmount .Amount}}</span>
+        </div>
+        <div class="sort-meta">{{dayLabel .TradeDate}}{{with .TradeDate.Format "15:04"}}{{if ne . "00:00"}}, {{.}}{{end}}{{end}} · {{if .OwnerName}}{{.OwnerName}} · {{end}}{{.Account.Name}}</div>
+      </div>
+    {{end}}
+  </div>
+  <div class="cat-pick-grid" role="group" aria-label="Category">
+    {{range $i, $name := .Categories}}<button type="button" class="btn sort-pick{{if ge $i 6}} is-extra{{end}}" data-category="{{$name}}">{{$name}}</button>{{end}}
+  </div>
+  {{if gt (len .Categories) 6}}<button type="button" id="sort-all" class="btn btn-ghost" aria-expanded="false">All categories</button>{{end}}
+</div>
+{{else}}
+<p class="alert alert-success sort-done" role="status">Every expense has a category.</p>
+{{end}}
+<template id="sheet-categories">{{range .Categories}}<button type="button" class="btn sheet-pick" data-category="{{.}}">{{.}}</button>{{end}}</template>

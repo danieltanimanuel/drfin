@@ -74,12 +74,43 @@ func formatDate(t time.Time) string {
     return t.Format(LayoutDate)
 }
 
+// formatAmount is formatNumber with the decimals in their own element, so phones can hide a ",00".
+func formatAmount(f *big.Float) template.HTML {
+	whole, decimals, found := strings.Cut(formatNumber(f), ",")
+	if !found {
+		return ""
+	}
+	class := "dec"
+	if decimals == "00" {
+		class = "dec is-zero"
+	}
+	return template.HTML(whole + `<span class="` + class + `">,` + decimals + `</span>`)
+}
+
+// dayLabel is the day heading on phones, e.g. "Today, Sat 26 Dec". Dates are wall-clock, so days are compared as text.
+func dayLabel(t time.Time) string {
+	label := t.Format("Mon 2 Jan")
+	now := time.Now()
+	switch t.Format(LayoutDate) {
+	case now.Format(LayoutDate):
+		return "Today, " + label
+	case now.AddDate(0, 0, -1).Format(LayoutDate):
+		return "Yesterday, " + label
+	}
+	if t.Year() != now.Year() {
+		return t.Format("Mon 2 Jan 2006")
+	}
+	return label
+}
+
 func (r *Renderer) Render(w http.ResponseWriter, templatePath string, templateName string, data any) error {
      // Load ALL templates in the folder
      pattern := filepath.Join(r.BasePath, templatePath, "*.html")
      tmpl := template.New("").Funcs(template.FuncMap{
         "formatNumber": formatNumber,
         "formatDate": formatDate,
+        "formatAmount": formatAmount,
+        "dayLabel": dayLabel,
     })
      tmpl, err := tmpl.ParseGlob(pattern)
      if err != nil {
