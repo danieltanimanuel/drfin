@@ -56,6 +56,7 @@ type TransactionDTO struct {
 	LastUpdatedAt time.Time       `json:"last_updated_at"`
 	ConfirmedAt   *time.Time      `json:"confirmed_at"`
 	OwnerName     string          `json:"owner_name,omitempty"`
+	DestOwnerName string          `json:"dest_owner_name,omitempty"` // set only when AccountDest belongs to another owner
 	AssetName     string          `json:"asset_name,omitempty"` // set when moved to an asset; list query only
 	DestAmount    *big.Float      `json:"dest_amount,omitempty"`
 	Currency      string          `json:"currency"`                // of Account

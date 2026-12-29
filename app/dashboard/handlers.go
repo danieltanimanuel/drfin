@@ -212,19 +212,27 @@ func (h *Handler) TransactionsGrid(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	
+	accountID, ok := accountFilterFromRequest(w, r)
+	if !ok {
+		return
+	}
+
 	allDays, err := h.transactionService.GetAllTransactions(ctx, ownerID)
 	if err != nil {
 		http.Error(w, "failed to load transactions", http.StatusInternalServerError)
 		return
 	}
-	if ownerID == nil {
-		if err := h.labelOwners(allDays); err != nil {
-			http.Error(w, "failed to load owners", http.StatusInternalServerError)
-			return
-		}
+	if err := h.labelOwners(allDays, ownerID == nil); err != nil {
+		http.Error(w, "failed to load owners", http.StatusInternalServerError)
+		return
+	}
+	accountList, err := h.accountFilterList(ownerID)
+	if err != nil {
+		http.Error(w, "failed to load accounts", http.StatusInternalServerError)
+		return
 	}
 
-	view := buildTransactionsView(month, allDays, r.URL.Query().Get("days"), r.URL.Query().Get("category"), r.URL.Query().Get("view") != "list")
+	view := buildTransactionsView(month, allDays, r.URL.Query().Get("days"), r.URL.Query().Get("category"), accountID, accountList, r.URL.Query().Get("view") != "list")
 	err = h.renderer.Render(w, "dashboard/templates/", "transactions_grid.html", view)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -247,7 +255,7 @@ func (h *Handler) UncategorizedList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ownerID == nil {
-		if err := h.labelOwners(days); err != nil {
+		if err := h.labelOwners(days, true); err != nil {
 			http.Error(w, "failed to load owners", http.StatusInternalServerError)
 			return
 		}
