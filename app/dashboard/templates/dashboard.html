@@ -1352,8 +1352,12 @@
 
       document.getElementById("modal-content").innerHTML =
         '<div class="sync-box" data-split-id="' + esc(btn.dataset.id) + '"><h2>Split expense</h2>'
-        + '<div class="muted">Total ' + esc(btn.dataset.amount) + '</div>'
+        + '<dl class="txn-summary" id="split-summary" data-total="' + esc(btn.dataset.amount) + '" aria-live="polite">'
+        + '<div><dt>Total</dt><dd class="tabular">' + esc(fmtMoney(btn.dataset.amount)) + '</dd></div>'
+        + '<div><dt>You keep</dt><dd class="tabular" id="split-kept">–</dd></div>'
+        + '<div><dt>They owe you</dt><dd class="tabular" id="split-lent">–</dd></div></dl>'
         + '<label>Amount to keep as your expense (0 = lend it all)<br><input type="text" id="split-keep" inputmode="decimal" autocomplete="off"></label><br>'
+        + '<label>Or the amount they owe you<br><input type="text" id="split-owed" inputmode="decimal" autocomplete="off"></label><br>'
         + '<label>Who owes the rest?<br><input type="text" id="split-receivable" list="split-receivable-list" maxlength="255" autocomplete="off"></label>'
         + '<datalist id="split-receivable-list">' + names.map(n => '<option value="' + esc(n) + '"></option>').join("") + '</datalist>'
         + '<div class="muted">Pick an existing name or type a new one.</div>'
@@ -1361,6 +1365,30 @@
         + '<button type="button" class="btn btn-primary" id="split-confirm">Split</button></div></div>';
       document.getElementById("modal-overlay").style.display = "flex";
       document.getElementById("split-keep").focus();
+    });
+
+    // Typing either part fills in the other and the preview. Only the kept amount is
+    // submitted; the server does the real calculation.
+    document.addEventListener("input", function (e) {
+      if (e.target.id !== "split-keep" && e.target.id !== "split-owed") return;
+      const typedKeep = e.target.id === "split-keep";
+      const other = document.getElementById(typedKeep ? "split-owed" : "split-keep");
+      const value = e.target.value.trim();
+      let typedText = "–", otherText = "–";
+      other.value = ""; // a stale amount must never be submitted
+      if (/^\d{1,22}(\.\d{1,2})?$/.test(value)) {
+        const typed = scaled(value, 2);
+        const rest = scaled(document.getElementById("split-summary").dataset.total, 2) - typed;
+        typedText = fmtMoney(centsToString(typed));
+        if (typedKeep ? rest <= 0n : typed <= 0n || rest < 0n) {
+          otherText = typedKeep ? "Keep less than the total" : "Enter more than 0, up to the total";
+        } else {
+          other.value = centsToString(rest);
+          otherText = fmtMoney(other.value);
+        }
+      }
+      document.getElementById("split-kept").textContent = typedKeep ? typedText : otherText;
+      document.getElementById("split-lent").textContent = typedKeep ? otherText : typedText;
     });
 
     // Category budgets (monthly, shared by all owners)
