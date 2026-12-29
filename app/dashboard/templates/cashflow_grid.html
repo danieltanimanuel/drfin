@@ -28,7 +28,7 @@
         <tr>
           <td>Saved</td>
           <td class="num {{if .SavedNeg}}neg{{else}}pos{{end}}">{{if .SavedNeg}}−{{else}}+{{end}} Rp. {{formatNumber .Saved}}</td>
-          <td class="num">{{if .Rate}}{{.Rate}}% of income{{else}}–{{end}}</td>
+          <td class="num">{{if .Rate}}{{.Rate}}%{{else}}–{{end}}</td>
         </tr>
       {{end}}
     </tbody>

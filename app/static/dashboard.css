@@ -88,7 +88,8 @@
 .cf-table th { color: var(--color-text-muted); font-weight: 500; text-transform: uppercase; letter-spacing: .04em; }
 .cf-table tbody tr:last-child td { border-bottom: 0; }
 .cf-table .cf-main td { border-bottom: 0; padding-bottom: 0; }
-.cf-table .cf-main td:first-child { white-space: nowrap; }
+.cf-table :is(th, td):first-child { padding-left: 0; }
+.cf-table :is(th, td):last-child { padding-right: 0; }
 .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .table-scroll { overflow-x: auto; }
 
