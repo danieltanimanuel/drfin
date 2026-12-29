@@ -8,7 +8,7 @@ $held = $false
 while ($true) {
     # A connection stays open for a while after each request, so polling sees it.
     $inUse = Get-NetTCPConnection -LocalPort 8080 -State Established -ErrorAction SilentlyContinue
-    $job = Get-ScheduledTask -TaskName drfin-sync, drfin-backup -ErrorAction SilentlyContinue |
+    $job = Get-ScheduledTask -TaskName drfin-sync, drfin-backup, drfin-update, drfin-rollback -ErrorAction SilentlyContinue |
         Where-Object State -eq 'Running'
     $wanted = [bool]($inUse -or $job)
     # Call only on a change: calling every poll stopped the PC from sleeping.

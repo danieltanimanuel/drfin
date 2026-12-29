@@ -15,7 +15,8 @@ function Register-DrfinTask($Name, $Execute, $Argument, $Trigger) {
     $action = New-ScheduledTaskAction -Execute $Execute -Argument $Argument
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries `
         -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
-    Register-ScheduledTask -TaskName $Name -Action $action -Trigger $Trigger -Settings $settings -Force |
+    $when = if ($Trigger) { @{ Trigger = $Trigger } } else { @{} }
+    Register-ScheduledTask -TaskName $Name -Action $action @when -Settings $settings -Force |
         Format-Table TaskName, State -AutoSize
 }
 
@@ -35,3 +36,7 @@ Register-DrfinTask 'drfin-bond-calendar' 'curl.exe' '-s -X POST http://localhost
 
 Register-DrfinTask 'drfin-backup' 'powershell.exe' ($run -f "$PSScriptRoot\backup.ps1") `
     (New-ScheduledTaskTrigger -Daily -At '21:30')
+
+# No trigger: started by scripts\drfin.ps1.
+Register-DrfinTask 'drfin-update' 'powershell.exe' ($run -f "$PSScriptRoot\update.ps1")
+Register-DrfinTask 'drfin-rollback' 'powershell.exe' (($run -f "$PSScriptRoot\update.ps1") + ' -Rollback')
